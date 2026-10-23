@@ -136,8 +136,7 @@ PROFILE_WAIT_KC[geoserver]=false
 # Keycloak OpenID: standard WAR, GeoStore generic OIDC provider, DB user store.
 PROFILE_MAVEN[oidc]=""
 PROFILE_COMPOSE[oidc]="$AUTH_COMPOSE"
-# No OIDC spec yet: the profile only proves the stack starts and the login form works.
-PROFILE_SUITES[oidc]="smoke"
+PROFILE_SUITES[oidc]="smoke,oidc"
 PROFILE_ENV[oidc]="${DB_ADMIN_ENV} E2E_FEATURES=oidc E2E_IDENTITIES_JSON={\"oidcAdmin\":{\"username\":\"kcadmin\",\"password\":\"changeme-kcadmin-pw-123\",\"role\":\"ADMIN\",\"provider\":\"keycloak\"},\"oidcUser\":{\"username\":\"kcuser\",\"password\":\"changeme-kcuser-pw-123\",\"role\":\"USER\",\"provider\":\"keycloak\"}}"
 PROFILE_BASE_URL[oidc]="http://localhost/mapstore/"
 PROFILE_ENV_FILE[oidc]="$AUTH_ENV_FILE"

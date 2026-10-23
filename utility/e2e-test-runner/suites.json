@@ -403,6 +403,14 @@
       "files": [
         "tests/map-3d.spec.js"
       ]
+    },
+    "oidc": {
+      "title": "OpenID authentication",
+      "why": "Verify that Keycloak users sign in and out through the OpenID provider when the oidc profile is enabled.",
+      "active": true,
+      "files": [
+        "tests/oidc.spec.js"
+      ]
     }
   }
 }
