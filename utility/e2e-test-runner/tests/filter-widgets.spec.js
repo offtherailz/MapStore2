@@ -78,14 +78,10 @@ function nextEventsTime(page) {
 }
 
 /**
- * Builds a single selection slider of the event times, labelled by the event names, and
- * adds the "Apply dimension" interaction.
+ * Sets the filter selector being built on the events as a single selection slider of their
+ * times, labelled by their names, with the "Apply dimension" interaction.
  */
-async function newEventsTimeSlider(page) {
-    await openLayersDrawer(page);
-    await selectLayerNode(page, 'e2e_events');
-    await layerToolbarButton(page, 'widgets').click();
-    await page.getByText('Filter selector', { exact: true }).first().click();
+async function configureEventsSlider(page) {
     await page.getByText('Values From').locator('xpath=following::*[contains(@class,"Select-control")][1]').click();
     await page.locator('.Select-menu-outer').getByText('Attributes', { exact: true }).click();
     await selectComboByLabel(page, 'Value Attribute', 'event_time');
@@ -104,8 +100,22 @@ async function newEventsTimeSlider(page) {
     await expect(page.getByText('Event 3', { exact: true }).first()).toBeVisible();
 
     await page.getByText('Interactions', { exact: true }).click();
-    await page.getByText('On Selection Change').locator('xpath=following::button[1]').click();
-    await page.getByText('Apply dimension').click();
+    // The interactions tab renders again while it loads the targets, closing the menu of
+    // the add button: the menu is opened again until its item is taken.
+    await expect(async() => {
+        await page.getByText('On Selection Change').locator('xpath=following::button[1]').click();
+        await page.getByText('Apply dimension').click({ timeout: 2000 });
+        await expect(page.locator('.ms-connection-row').first()).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20000 });
+}
+
+/** Builds the events time slider from the layer of the map. */
+async function newEventsTimeSlider(page) {
+    await openLayersDrawer(page);
+    await selectLayerNode(page, 'e2e_events');
+    await layerToolbarButton(page, 'widgets').click();
+    await page.getByText('Filter selector', { exact: true }).first().click();
+    await configureEventsSlider(page);
 }
 
 /** The connect button of a row of the interactions tree. */
@@ -435,5 +445,32 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
         await widget.locator('.glyphicon-resize-small, .glyphicon-resize-full').first().click();
         await expect.poll(() => shape.getAttribute('d'), { timeout: 20000 }).not.toBe(before);
     });
-});
 
+    test('A time slider of a dashboard drives the time of a map widget layer', fromScenario('Dashboard/Widget — Filter Widget with Time dimension and Slider option for Dash'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([background(), eventsLayer()]) });
+        const dashboard = await data.dashboard();
+
+        await openDashboard(page, dashboard.id);
+        await addWidget(page, 'Map');
+        await page.getByText(map.name, { exact: true }).first().click();
+        await wizardNext(page);
+        await wizardNext(page);
+        await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E events map');
+        await saveWidget(page);
+
+        await addWidget(page, 'Filter selector');
+        await page.getByText('Layer', { exact: true }).locator('xpath=following::button[.//*[contains(@class,"glyphicon-folder-open")]][1]').click();
+        await pickFixtureLayer(page, 'e2e_events');
+        await wizardNext(page);
+        await configureEventsSlider(page);
+        // The time of the events layer of the map widget.
+        await interactionConnect(page, 'Time').click();
+        const widget = await saveSlider(page, 'E2E dashboard events slider');
+
+        await slideTo(widget, 'Event 2');
+        // The slider is maximized over the map widget: the map draws the new time once restored.
+        const time = nextEventsTime(page);
+        await widget.locator('.glyphicon-resize-small').first().click();
+        expect(await time).toMatch(/^2024-01-02/);
+    });
+});
