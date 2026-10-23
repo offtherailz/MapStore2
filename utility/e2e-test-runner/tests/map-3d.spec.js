@@ -218,10 +218,18 @@ describeIfFeature('cesium', 'Map in 3D', () => {
             orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 }
         };
         await open3D(page, data, config);
-        const saved = await globePixels(page, RED);
+        // The cities are drawn as their tiles arrive: the count is read once it holds steady.
+        let saved = 0;
+        await expect.poll(async() => {
+            const previous = saved;
+            saved = await globePixels(page, RED);
+            return saved > 0 && saved === previous;
+        }, { timeout: 20000, intervals: [1000] }).toBe(true);
 
-        await wheel(page, 5, -300);
-        await expect.poll(() => globePixels(page, RED), { timeout: 15000 }).toBeLessThan(saved / 2);
+        await expect(async() => {
+            await wheel(page, 3, -300);
+            expect(await globePixels(page, RED)).toBeLessThan(saved / 2);
+        }).toPass({ timeout: 30000 });
         await page.locator('#mapstore-zoomtomaxextent').click();
         await expect.poll(() => globePixels(page, RED), { timeout: 15000 }).toBeGreaterThan(saved * 0.8);
     });

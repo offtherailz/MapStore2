@@ -123,9 +123,13 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
         await expect(page.getByText('Roma').first()).toBeVisible({ timeout: 20000 });
         // The coordinate editor of the identify panel has its own format menu.
         await page.locator('button:has(.glyphicon-search-coords)').first().click();
-        await page.getByText('Lat', { exact: true }).locator('xpath=ancestor::*[.//*[contains(@class,"glyphicon-cog")]][1]')
-            .locator('.glyphicon-cog').first().click();
-        await page.getByRole('menuitem', { name: 'Aeronautical' }).click();
+        // The editor renders again while the identify results arrive, closing its menu:
+        // the menu is opened again until the format is taken.
+        await expect(async() => {
+            await page.getByText('Lat', { exact: true }).locator('xpath=ancestor::*[.//*[contains(@class,"glyphicon-cog")]][1]')
+                .locator('.glyphicon-cog').first().click();
+            await page.getByRole('menuitem', { name: 'Aeronautical' }).click({ timeout: 2000 });
+        }).toPass({ timeout: 20000 });
 
         await page.locator('button:has(.glyphicon-share-alt)').first().click();
         const share = page.locator('[role="dialog"]').filter({ has: page.getByRole('tab', { name: 'Embed' }) }).last();
