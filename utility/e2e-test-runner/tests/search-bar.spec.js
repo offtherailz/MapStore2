@@ -1,6 +1,8 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
-import { login } from './helpers/auth.js';
+import { login, ensureSignedIn } from './helpers/auth.js';
+import { openAppTarget } from './helpers/navigation.js';
+import { viewerContextPayload } from './helpers/content.js';
 import { fixtureLayer, mapConfig, openMapViewer, FIXTURE_LAYER_NAME } from './helpers/map.js';
 
 /** Map on the whole of Italy, without layers. */
@@ -15,6 +17,32 @@ function searchBar(page) {
 async function chooseSearchTool(page, tool) {
     await searchBar(page).locator('button:has(.glyphicon-menu-hamburger)').click();
     await page.getByRole('menuitem', { name: tool }).click();
+}
+
+/** Adds the `E2E cities` WFS search service on the fixture layer, matching its names. */
+async function createCitiesService(page) {
+    await searchBar(page).locator('button:has(.glyphicon-cog)').first().click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Create/edit a search service' });
+    await dialog.getByRole('button', { name: 'Add' }).click();
+    const fields = dialog.locator('input[type="text"]');
+    await fields.nth(0).fill('E2E cities');
+    await fields.nth(1).fill(`${getServiceUrl('geoserver')}/wfs`);
+    await fields.nth(2).fill(FIXTURE_LAYER_NAME);
+    await fields.nth(3).fill('name');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.locator('input[type="text"]').first().fill('${properties.name}');
+    await dialog.getByRole('button', { name: 'Next' }).click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(dialog.getByText('E2E cities')).toBeVisible();
+    await dialog.locator('button:has(.glyphicon-1-close)').first().click();
+}
+
+/** Searches a city of the fixture and picks the first result. */
+async function searchCity(page, city) {
+    await page.getByPlaceholder('Search by location name').fill(city);
+    const result = page.locator('[class*="search-result"]').filter({ hasText: city }).first();
+    await expect(result).toBeVisible({ timeout: 20000 });
+    await result.click();
 }
 
 /** Zoom level, read from the scale selector of the footer (its values are zoom levels). */
@@ -120,25 +148,58 @@ test.describe('Search bar', () => {
         await openMapViewer(page, map.id);
         const start = await zoomLevel(page);
 
-        await searchBar(page).locator('button:has(.glyphicon-cog)').first().click();
-        const dialog = page.getByRole('dialog').filter({ hasText: 'Create/edit a search service' });
-        await dialog.getByRole('button', { name: 'Add' }).click();
-        const fields = dialog.locator('input[type="text"]');
-        await fields.nth(0).fill('E2E cities');
-        await fields.nth(1).fill(`${getServiceUrl('geoserver')}/wfs`);
-        await fields.nth(2).fill(FIXTURE_LAYER_NAME);
-        await fields.nth(3).fill('name');
-        await dialog.getByRole('button', { name: 'Next' }).click();
-        await dialog.locator('input[type="text"]').first().fill('${properties.name}');
-        await dialog.getByRole('button', { name: 'Next' }).click();
-        await dialog.getByRole('button', { name: 'Save' }).click();
-        await expect(dialog.getByText('E2E cities')).toBeVisible();
-        await dialog.locator('button:has(.glyphicon-1-close)').first().click();
+        await createCitiesService(page);
+        await searchCity(page, 'Milano');
+        await expectZoomedIn(page, start);
+    });
 
-        await page.getByPlaceholder('Search by location name').fill('Milano');
-        const result = page.locator('[class*="search-result"]').filter({ hasText: 'Milano' }).first();
-        await expect(result).toBeVisible({ timeout: 20000 });
-        await result.click();
+    test('A search service created on a map of a context is saved with it', fromScenario('Maps/Options/Search_bar — Custom Search Service on Map Context'), async({ page, api, data }) => {
+        test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
+        const context = await data.context({ data: await viewerContextPayload(page) });
+        const mapName = data.name('context-map');
+
+        await openAppTarget(page, `#/context/${context.name}`);
+        await expect(page.locator('.ol-viewport')).toBeVisible({ timeout: 30000 });
+        await createCitiesService(page);
+        await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-open)').click();
+        await page.getByRole('dialog').getByRole('textbox').first().fill(mapName);
+        await page.getByRole('button', { name: 'Create' }).click();
+        await expect.poll(async() => (await api.findResources('MAP', mapName)).length, { timeout: 20000 }).toBe(1);
+        const [map] = await api.findResources('MAP', mapName);
+        data.track({ id: map.id, name: mapName, category: 'MAP' });
+        const saved = await (await api.context.get(`data/${map.id}`)).json();
+        expect(saved.map.text_search_config.services).toEqual([expect.objectContaining({ name: 'E2E cities' })]);
+
+        // A new page load of the map of the context, as a refresh would.
+        await page.reload();
+        await ensureSignedIn(page);
+        await openAppTarget(page, `#/context/${context.name}/${map.id}`);
+        await expect(page.locator('.ol-viewport')).toBeVisible({ timeout: 30000 });
+        const start = await zoomLevel(page);
+        await searchCity(page, 'Napoli');
+        await expectZoomedIn(page, start);
+    });
+
+    test('A search result zooms the map right after Save as', fromScenario('Maps/Options/Search_bar — Custom Search Service on Map Context'), async({ page, api, data }) => {
+        // After Save as, picking a result places its marker but leaves the zoom unchanged,
+        // until the page is loaded again.
+        test.fail();
+        test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
+        const source = await data.map({ data: italyMap() });
+        const mapName = data.name('saved-as');
+
+        await openMapViewer(page, source.id);
+        await createCitiesService(page);
+        await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-open)').click();
+        await page.getByRole('dialog').getByRole('textbox').first().fill(mapName);
+        await page.getByRole('button', { name: 'Create' }).click();
+        await expect.poll(async() => (await api.findResources('MAP', mapName)).length, { timeout: 20000 }).toBe(1);
+        const [map] = await api.findResources('MAP', mapName);
+        data.track({ id: map.id, name: mapName, category: 'MAP' });
+        await expect(page).toHaveURL(new RegExp(`#/viewer/${map.id}`), { timeout: 20000 });
+
+        const start = await zoomLevel(page);
+        await searchCity(page, 'Milano');
         await expectZoomedIn(page, start);
     });
 
