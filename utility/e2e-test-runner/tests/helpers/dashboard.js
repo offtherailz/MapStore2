@@ -2,7 +2,7 @@
  * Dashboard editor helpers.
  *
  * Widgets that read data are built on the layer published by the `geoserver` profile,
- * which the profile also sets as the only catalog service of the dashboard editor.
+ * whose WFS service the profile also sets as the default one of the dashboard editor.
  */
 
 import { expect } from '@playwright/test';

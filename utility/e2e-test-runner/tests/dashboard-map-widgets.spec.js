@@ -1,8 +1,8 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
-import { login } from './helpers/auth.js';
+import { login, ensureSignedIn } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { openDashboard, addWidget, wizardNext, saveWidget } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard } from './helpers/dashboard.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined });
 
@@ -181,5 +181,59 @@ describeIfFeature('geoserverIntegration', 'Dashboard map widgets', () => {
         await expect(editor.locator('button.toc-toolbar-button:has(.glyphicon-wrench)')).toBeVisible();
         await editor.getByRole('button', { name: /^ok$/i }).click();
         await expect(editor).toBeHidden();
+    });
+
+    test('The advanced settings of a CSW service edited in a map widget are kept', fromScenario('Dashboard/Widget/Map_Widgets — Persistence of CSW advanced settings edits in map widget'), async({ page, api, data }) => {
+        const dashboard = await data.dashboard();
+        const interactiveLegend = () => page.locator('input[type="checkbox"]')
+            .filter({ has: page.locator('xpath=ancestor::*[self::div or self::label][1][contains(normalize-space(.), "Enable interactive legend")]') });
+        const editCswService = async() => {
+            await page.locator('.Select input[role="combobox"]').filter({ visible: true }).first().fill('Local GeoServer CSW');
+            await page.keyboard.press('Enter');
+            await expect(page.locator('.Select-value-label').filter({ visible: true }).first()).toHaveText('Local GeoServer CSW');
+            await page.locator('.ms-catalog-service-btn:has(.glyphicon-pencil)').filter({ visible: true }).click();
+            await page.getByText('Advanced settings').locator('xpath=ancestor::*[.//button][1]').locator('button').first().click();
+            await expect(page.getByText('Enable interactive legend')).toBeVisible();
+        };
+
+        await openDashboard(page, dashboard.id);
+        await addWidget(page, 'Map');
+        await page.getByText('Empty Map', { exact: true }).click();
+        await wizardNext(page);
+        await page.getByPlaceholder('Enter map name').fill('E2E CSW map');
+        await page.getByPlaceholder('Enter map name').locator('xpath=following::button[1]').click();
+        await expect(page.getByText('Configure map options')).toBeVisible({ timeout: 20000 });
+        await builderToolbarPlus(page).then((button) => button.click());
+        await editCswService();
+        await expect(interactiveLegend()).not.toBeChecked();
+        await interactiveLegend().evaluate((input) => input.click());
+        await expect(interactiveLegend()).toBeChecked();
+        await page.getByRole('button', { name: 'Save' }).filter({ visible: true }).last().click();
+        await page.locator('.ms-catalog-card').filter({ hasText: FIXTURE_LAYER_NAME }).first().click();
+        await builderToolbarPlus(page).then((button) => button.click());
+        await expect(page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).last()).toBeVisible({ timeout: 20000 });
+        await expect.poll(async() => {
+            await wizardNext(page);
+            return page.getByText('Configure Widget Info').isVisible();
+        }, { timeout: 15000 }).toBe(true);
+        await saveWithTitle(page, 'E2E CSW map widget');
+        await expect(mapCard(page)).toBeVisible({ timeout: 30000 });
+        await saveDashboard(page);
+        // The dashboard keeps the services of its editor, with their edits.
+        const saved = await api.getData(dashboard.id);
+        expect(saved.catalogs['Local GeoServer CSW'].layerOptions).toMatchObject({ enableInteractiveLegend: true });
+
+        // The saved dashboard, loaded again, offers the edited service to its widgets.
+        await page.reload();
+        await ensureSignedIn(page);
+        await openDashboard(page, dashboard.id);
+        await expect(mapCard(page)).toBeVisible({ timeout: 30000 });
+        await mapCard(page).locator('button:has(.glyphicon-option-vertical)').first().click();
+        // The name of the item starts with its glyph.
+        await page.getByRole('menuitem', { name: /^\W*Edit$/ }).click();
+        await expect(page.getByText('Configure map options')).toBeVisible({ timeout: 20000 });
+        await builderToolbarPlus(page).then((button) => button.click());
+        await editCswService();
+        await expect(interactiveLegend()).toBeChecked();
     });
 });
