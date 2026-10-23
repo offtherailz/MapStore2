@@ -44,6 +44,10 @@ services:
     networks:
       - mapstore-network
 
+  proxy:
+    volumes:
+      - ./utility/e2e-test-runner/profiles/geoserver/www:/usr/share/nginx/e2e-www:ro
+
   # Docker creates datadir/configs as root to bind the patch file, so MapStore cannot
   # write there: uploading extensions needs a writable datadir, as in the base profile.
   mapstore:

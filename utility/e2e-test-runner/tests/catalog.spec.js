@@ -4,6 +4,7 @@ import { login, logout } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
 import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, mapConfig, openMapViewer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
+import { findShapes } from './helpers/pixels.js';
 
 // Services come from profiles/geoserver/localConfig.e2e.geoserver.patch.json.
 const SERVICES = {
@@ -11,6 +12,12 @@ const SERVICES = {
     wfs: 'Local GeoServer WFS',
     csw: 'Local GeoServer CSW'
 };
+
+/** Stroke of the default point style MapStore gives to a vector layer. */
+const DEFAULT_POINT_STROKE = '#3075e9';
+
+/** FlatGeobuf copy of the fixture points, served by the proxy of the stack. */
+const FGB_URL = new URL('/e2e-www/e2e_points.fgb', process.env.BASE_URL ?? 'http://localhost:8081/').href;
 
 async function openCatalog(page, data) {
     const map = await data.map({ data: mapConfig([]) });
@@ -127,6 +134,51 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await saveService(page, catalog);
         await expect(catalog.locator('.Select-value-label').first()).toHaveText('E2E workspace WMS');
         await expect(catalog.locator('.ms-catalog-card').filter({ hasText: 'e2e_points' }).first()).toBeVisible();
+    });
+
+    test('A FlatGeobuf file is added as a service and drawn on the map', fromScenario('Maps/Options — Support for FlatGeobuf'), async({ page, api, data }) => {
+        const catalog = await openCatalog(page, data);
+
+        await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();
+        await catalog.locator('select').first().selectOption({ label: 'FlatGeobuf' });
+        await catalog.getByRole('textbox').nth(0).fill('E2E FlatGeobuf');
+        await catalog.getByRole('textbox').nth(1).fill(FGB_URL);
+        await catalog.getByText('Advanced settings').locator('xpath=ancestor::*[.//button][1]').locator('button').first().click();
+        await catalog.getByRole('spinbutton', { name: /Max features in view/ }).fill('2');
+        const read = page.waitForResponse((response) => response.url() === FGB_URL && response.status() === 206);
+        await saveService(page, catalog);
+        await read;
+        const record = catalog.locator('.ms-catalog-card').filter({ hasText: 'e2e_points' }).first();
+        await expect(record).toBeVisible();
+        await record.locator('button:has(.glyphicon-plus)').first().click();
+        await expect(page.locator('.ms-node-layer').filter({ hasText: 'e2e_points' })).toBeVisible({ timeout: 15000 });
+        await catalog.locator('button:has(.glyphicon-1-close)').first().click();
+
+        // The map zooms to the file, which holds five points: only two are drawn.
+        const viewport = page.locator('.ol-viewport');
+        let shapes = [];
+        await expect.poll(async() => {
+            // The panels and the buttons over the map share the blue of the features.
+            const screenshot = await viewport.screenshot({
+                mask: [page.locator('.ms-side-panel, [class*="drawer"], .ms-node-layer, button')],
+                maskColor: '#ff00ff'
+            });
+            shapes = findShapes(screenshot, DEFAULT_POINT_STROKE);
+            return shapes.length;
+        }, { timeout: 20000 }).toBe(2);
+
+        const box = await viewport.boundingBox();
+        await page.mouse.click(box.x + shapes[0].x, box.y + shapes[0].y);
+        const info = page.locator('#mapstore-identify, [class*="identify"]').filter({ hasText: /Roma|Milano|Napoli|Firenze|Genova/ }).first();
+        await expect(info).toBeVisible({ timeout: 20000 });
+
+        await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
+        await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
+        const saved = await api.getData(Number(page.url().match(/viewer\/(\d+)/)[1]));
+        expect(saved.map.layers.find(({ url }) => url === FGB_URL)).toMatchObject({ type: 'flatgeobuf', maxFeaturesInView: 2 });
+
+        await selectLayerNode(page, 'e2e_points');
+        await expect(layerToolbarButton(page, 'zoom-to')).toBeVisible();
     });
 
     test('The tile format of a WMS service is used by its layers', fromScenario(

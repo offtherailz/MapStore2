@@ -78,6 +78,56 @@ function countColor(png, color, tolerance = 40) {
 }
 
 /**
+ * Shapes drawn in a colour: groups of touching pixels close to it, each with the centre of
+ * its bounding box. Groups smaller than `minSize` pixels, as antialiasing leftovers, are
+ * left out.
+ *
+ * @param {Buffer} png screenshot
+ * @param {string} color hex colour
+ * @param {object} [options]
+ * @param {number} [options.tolerance] maximum difference per channel
+ * @param {number} [options.minSize] minimum number of pixels of a shape
+ * @returns {{x: number, y: number, size: number}[]} centres in screenshot pixels
+ */
+function findShapes(png, color, { tolerance = 40, minSize = 10 } = {}) {
+    const { width, height, channels, pixels } = decodePng(png);
+    const target = [1, 3, 5].map((index) => parseInt(color.slice(index, index + 2), 16));
+    const matches = new Uint8Array(width * height);
+    for (let p = 0; p < width * height; p++) {
+        const i = p * channels;
+        matches[p] = target.every((value, channel) => Math.abs(pixels[i + channel] - value) <= tolerance) ? 1 : 0;
+    }
+    const shapes = [];
+    for (let start = 0; start < width * height; start++) {
+        if (!matches[start]) {
+            continue;
+        }
+        matches[start] = 0;
+        const stack = [start];
+        let size = 0;
+        let [minX, minY, maxX, maxY] = [width, height, 0, 0];
+        while (stack.length) {
+            const p = stack.pop();
+            const [x, y] = [p % width, Math.floor(p / width)];
+            size++;
+            [minX, minY, maxX, maxY] = [Math.min(minX, x), Math.min(minY, y), Math.max(maxX, x), Math.max(maxY, y)];
+            for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+                const n = ny * width + nx;
+                if (nx >= 0 && ny >= 0 && nx < width && ny < height && matches[n]) {
+                    matches[n] = 0;
+                    stack.push(n);
+                }
+            }
+        }
+        if (size >= minSize) {
+            shapes.push({ x: (minX + maxX) / 2, y: (minY + maxY) / 2, size });
+        }
+    }
+
+    return shapes;
+}
+
+/**
  * Number of pixels of the map viewport drawn in a colour. The side panels open over the
  * map are masked, so their swatches and previews are not counted.
  */
@@ -90,4 +140,4 @@ async function mapPixels(page, color, tolerance) {
     return countColor(screenshot, color, tolerance);
 }
 
-export { decodePng, countColor, mapPixels };
+export { decodePng, countColor, findShapes, mapPixels };
