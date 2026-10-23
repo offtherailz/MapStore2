@@ -1,6 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, logout, closeLoginDialog } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
+import { routeLocalConfig, withPluginCfg } from './helpers/localConfig.js';
 
 /** Opens the user manager through the account menu: it has no reachable hash route. */
 async function openUserManager(page) {
@@ -39,6 +40,27 @@ async function openGroupDialogTab(dialog, glyph) {
 async function confirmDelete(page) {
     const confirm = page.locator('[role="dialog"]').filter({ hasText: 'Are you sure you want to delete' }).last();
     await confirm.getByRole('button', { name: 'Delete' }).click();
+}
+
+/**
+ * Opens the user details dialog from the account menu.
+ *
+ * @returns {import('@playwright/test').Locator} the groups listed by the dialog
+ */
+async function openAccountInfo(page) {
+    await page.locator('button.dropdown-toggle.btn-success').click();
+    await page.getByRole('menuitem', { name: 'Account Info' }).click();
+    const details = page.locator('.ms-user-details-table');
+    await expect(details).toBeVisible();
+
+    return details.locator('.user-group-info');
+}
+
+/** Closes the user details dialog. */
+async function closeAccountInfo(page) {
+    const dialog = page.getByRole('dialog').filter({ hasText: 'User Details' });
+    await dialog.getByRole('button').first().click();
+    await expect(page.locator('.ms-user-details-table')).toHaveCount(0);
 }
 
 function userEntry(page, name) {
@@ -264,5 +286,30 @@ test.describe('Accounts', () => {
         await value.hover();
         await expect(page.locator('.__react_component_tooltip, [role="tooltip"]').filter({ hasText: group.groupName }).first())
             .toBeVisible({ timeout: 10000 });
+    });
+
+    test('The user details hide the groups when the Login plugin is set so', fromScenario('Authentication — No list of associated groups of logged in user from the User Details'), async({ page, api, data }) => {
+        const password = 'E2ePassword!1';
+        const user = await data.user({ password });
+        const group = await data.group();
+        await api.addUserToGroup(user.id, group.id);
+
+        // Default configuration: the groups of the user are listed.
+        await openAppTarget(page, '#/');
+        await logout(page);
+        await login(page, user.name, password);
+        await expect((await openAccountInfo(page)).filter({ hasText: group.groupName })).toBeVisible();
+        await closeAccountInfo(page);
+        await logout(page);
+
+        await routeLocalConfig(page, (config) => withPluginCfg(config, 'Login', { toolsCfg: [{ hideGroupUserInfo: true }] }));
+        await page.reload();
+        await login(page);
+        await expect(await openAccountInfo(page)).toHaveCount(0);
+        await closeAccountInfo(page);
+        await logout(page);
+
+        await login(page, user.name, password);
+        await expect(await openAccountInfo(page)).toHaveCount(0);
     });
 });
