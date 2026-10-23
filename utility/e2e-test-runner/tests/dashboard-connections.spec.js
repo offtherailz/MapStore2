@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, mapConfig, FIXTURE_FEATURES, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { openDashboard, addWidget, wizardNext, saveWidget, selectCombo, selectComboByLabel, pickFixtureLayer } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard, selectCombo, selectComboByLabel, pickFixtureLayer } from './helpers/dashboard.js';
 
 /** Map centred on Rome, close enough to leave the other cities out of view. */
 function romeMapData() {
@@ -148,5 +148,51 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => 
         const table = page.locator('.mapstore-widget-card').filter({ hasText: `${FIXTURE_FEATURES.length} Items` }).first();
         await table.locator('.react-grid-HeaderRow').nth(1).locator('input[type="text"]').nth(1).fill('Milano');
         await filtered;
+    });
+
+    test('The embed code shows the connections of the widgets when asked to', fromScenario('Dashboard/Share — Show the connections on embed dashboard'), async({ page, data }) => {
+        const dashboard = await data.dashboard();
+        await data.publish(dashboard);
+
+        await openDashboard(page, dashboard.id);
+        await addMapWidget(page, mapName);
+        await addWidget(page, 'Table');
+        await pickFixtureLayer(page, FIXTURE_LAYER_TITLE);
+        await wizardNext(page);
+        await expect(page.getByText('Configure table options')).toBeVisible({ timeout: 15000 });
+        await connect(page);
+        await wizardNext(page);
+        await saveWithTitle(page, 'E2E connected table');
+        await expect(page.getByText('1 Item', { exact: true })).toBeVisible({ timeout: 30000 });
+        await saveDashboard(page);
+
+        await page.locator('button:has(.glyphicon-share-alt)').first().click();
+        const dialog = page.locator('[role="dialog"]').filter({ has: page.getByRole('tab', { name: 'Embed' }) }).last();
+        await dialog.getByRole('tab', { name: 'Embed' }).click();
+        const code = dialog.locator('pre').filter({ hasText: '<iframe' }).first();
+        await expect(code).not.toContainText('connections');
+        const plain = await code.innerText();
+        await dialog.getByText('Show connections').click();
+        await expect(code).toContainText('connections=true');
+        const withConnections = await code.innerText();
+
+        // The connected widgets share the colour of the top border of their header, which
+        // stays transparent while the connections are hidden.
+        const headerBorders = async(host, embed) => {
+            await host.setContent(`<!DOCTYPE html><html><body style="margin:0">${embed}</body></html>`);
+            const headers = host.frameLocator('iframe').locator('.mapstore-widget-info');
+            await expect(headers).toHaveCount(2, { timeout: 30000 });
+
+            return () => headers.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).borderTopColor));
+        };
+        const host = await page.context().newPage();
+        const hidden = await headerBorders(host, plain);
+        await expect.poll(hidden, { timeout: 15000 }).toEqual(['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+        const shown = await headerBorders(host, withConnections);
+        await expect.poll(async() => {
+            const [first, second] = await shown();
+            return first !== 'rgba(0, 0, 0, 0)' && first === second;
+        }, { timeout: 15000 }).toBe(true);
+        await host.close();
     });
 });
