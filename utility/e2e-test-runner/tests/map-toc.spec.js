@@ -68,7 +68,9 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
 
         await test.step('Replace the title and verify the table of contents follows', async() => {
-            const titleInput = page.locator(`input.form-control[value="${FIXTURE_LAYER_TITLE}"]`);
+            // The first "Title" of the General tab is the label of the title field.
+            const titleInput = page.getByText('Title', { exact: true }).first().locator('xpath=following::input[1]');
+            await expect(titleInput).toHaveValue(FIXTURE_LAYER_TITLE);
             await titleInput.fill(newTitle);
             await expect(page.locator('.ms-node-layer').filter({ hasText: newTitle })).toBeVisible({ timeout: 15000 });
         });
@@ -101,11 +103,9 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         await selectLayerNode(page);
         await layerToolbarButton(page, 'trash').click();
 
-        await test.step('Confirm the removal when asked', async() => {
-            const confirm = page.getByRole('button', { name: /delete|remove|yes/i }).last();
-            if (await confirm.isVisible().catch(() => false)) {
-                await confirm.click();
-            }
+        await test.step('Confirm the removal', async() => {
+            await page.getByRole('dialog').filter({ hasText: 'Do you really want to delete this layer?' })
+                .getByRole('button', { name: 'Delete' }).click();
             await expect(page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE })).toHaveCount(0);
         });
     });
@@ -137,8 +137,9 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
 
         await test.step('Add a group through the layers toolbar', async() => {
             await page.locator('button.toc-toolbar-button:has(.glyphicon-add-folder)').click();
-            await page.locator('input.form-control').last().fill(groupName);
-            await page.getByRole('button', { name: 'Add' }).click();
+            const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Add' }) }).last();
+            await dialog.getByRole('textbox').first().fill(groupName);
+            await dialog.getByRole('button', { name: 'Add' }).click();
         });
 
         await expect(page.locator('.ms-node').filter({ hasText: groupName }).first()).toBeVisible({ timeout: 15000 });

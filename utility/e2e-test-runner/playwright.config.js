@@ -26,6 +26,8 @@ export default defineConfig({
     ],
     use: {
         baseURL,
+        // MapStore follows the language of the browser and the suites assert English texts.
+        locale: 'en-US',
         trace: 'on-first-retry',
         screenshot: 'only-on-failure',
         video: 'on-first-retry',
