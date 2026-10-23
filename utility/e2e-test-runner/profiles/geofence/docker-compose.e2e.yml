@@ -1,0 +1,21 @@
+version: "3.8"
+
+# E2E overlay on the geoserver profile adding the GeoFence integrated in GeoServer, with
+# its rule store in an embedded H2 database, for the Rules Manager suite.
+#
+# GeoFence decides the access to every layer of the GeoServer, so the other suites do not
+# run on this stack. The Rules Manager calls the GeoFence REST API of GeoServer from the
+# browser, with the GeoServer administrator credentials, through the proxy of the stack.
+
+services:
+  geoserver:
+    environment:
+      STABLE_EXTENSIONS: "wps,csw,querylayer,wmts-multi-dimensional,sldservice,geofence-server-h2"
+
+  proxy:
+    volumes:
+      - ./utility/e2e-test-runner/profiles/geofence/nginx-geoserver.conf:/etc/nginx/e2e.d/geoserver.conf:ro
+
+  mapstore:
+    volumes:
+      - ./utility/e2e-test-runner/profiles/geofence/localConfig.e2e.geofence.patch.json:/usr/local/tomcat/datadir/configs/localConfig.json.patch:ro

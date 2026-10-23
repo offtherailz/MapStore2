@@ -411,6 +411,14 @@
       "files": [
         "tests/oidc.spec.js"
       ]
+    },
+    "rules-manager": {
+      "title": "Rules Manager",
+      "why": "Verify that the GeoFence rules are listed, filtered, added and edited from the Rules Manager, and that GeoServer applies them.",
+      "active": true,
+      "files": [
+        "tests/rules-manager.spec.js"
+      ]
     }
   }
 }

@@ -85,4 +85,4 @@ async function resetStyles(layer) {
     await rest('PUT', `/layers/${WORKSPACE}:${layer}`, JSON.stringify({ layer: { defaultStyle: { name: 'point' } } }));
 }
 
-export { authorizeGeoServerRest, addLayerStyle, setDefaultStyle, layerStyles, styleBody, resetStyles };
+export { rest, authorization, authorizeGeoServerRest, addLayerStyle, setDefaultStyle, layerStyles, styleBody, resetStyles };

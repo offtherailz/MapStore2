@@ -18,6 +18,7 @@
 # Profiles:
 #   base        Plain stack on http://localhost:8081/mapstore/
 #   geoserver   base + local GeoServer 8082 publishing the PostGIS fixture layer
+#   geofence    geoserver + GeoFence integrated in GeoServer, for the Rules Manager
 #   oidc        Auth stack on http://localhost/mapstore/ with Keycloak OpenID login
 #   ldap        Auth stack on http://localhost/mapstore/ with an LDAP-profile WAR
 #
@@ -107,7 +108,7 @@ DB_ADMIN_ENV="MS_USER=admin MS_PASSWORD=${INITIAL_ADMIN_PASSWORD} E2E_LEGACY_ADM
 declare -A PROFILE_MAVEN PROFILE_COMPOSE PROFILE_SUITES PROFILE_ENV \
            PROFILE_BASE_URL PROFILE_ENV_FILE PROFILE_DATADIR \
            PROFILE_WAIT_GS PROFILE_WAIT_KC
-AVAILABLE_PROFILES=(base geoserver oidc ldap)
+AVAILABLE_PROFILES=(base geoserver geofence oidc ldap)
 
 BASE_COMPOSE="docker-compose.yml ${RUNNER_DIR}/profiles/base/docker-compose.e2e.yml"
 AUTH_COMPOSE="docker-compose.yml docker/docker-compose.auth.yml ${RUNNER_DIR}/profiles/auth/docker-compose.e2e.yml"
@@ -132,6 +133,18 @@ PROFILE_ENV_FILE[geoserver]=""
 PROFILE_DATADIR[geoserver]=false
 PROFILE_WAIT_GS[geoserver]=true
 PROFILE_WAIT_KC[geoserver]=false
+
+# geoserver + the GeoFence integrated in GeoServer. GeoFence rules the access to the
+# layers, so only the Rules Manager suite runs here.
+PROFILE_MAVEN[geofence]=""
+PROFILE_COMPOSE[geofence]="${PROFILE_COMPOSE[geoserver]} ${RUNNER_DIR}/profiles/geofence/docker-compose.e2e.yml"
+PROFILE_SUITES[geofence]="smoke,rules-manager"
+PROFILE_ENV[geofence]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,geofence E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:8082/geoserver\"}"
+PROFILE_BASE_URL[geofence]="http://localhost:8081/mapstore/"
+PROFILE_ENV_FILE[geofence]=""
+PROFILE_DATADIR[geofence]=false
+PROFILE_WAIT_GS[geofence]=true
+PROFILE_WAIT_KC[geofence]=false
 
 # Keycloak OpenID: standard WAR, GeoStore generic OIDC provider, DB user store.
 PROFILE_MAVEN[oidc]=""
@@ -433,6 +446,10 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
     if [[ "$STARTUP_OK" == true && "$WAIT_GS" == true ]]; then
         wait_geoserver || STARTUP_OK=false
         if [[ "$STARTUP_OK" == true ]]; then
+            # A profile can prepare its GeoServer before the fixture layers are published.
+            if [[ -f "${RUNNER_DIR}/profiles/${profile}/seed.sh" ]]; then
+                bash "${RUNNER_DIR}/profiles/${profile}/seed.sh" || STARTUP_OK=false
+            fi
             log "Publishing the PostGIS fixture layer …"
             bash "${RUNNER_DIR}/profiles/geoserver/seed-geoserver.sh" || STARTUP_OK=false
         fi

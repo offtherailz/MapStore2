@@ -1,0 +1,71 @@
+[
+  {
+    "op": "add",
+    "path": "/geoFenceUrl",
+    "value": "/geoserver/"
+  },
+  {
+    "op": "add",
+    "path": "/geoFencePath",
+    "value": "rest/geofence"
+  },
+  {
+    "op": "add",
+    "path": "/geoFenceServiceType",
+    "value": "geoserver"
+  },
+  {
+    "op": "add",
+    "path": "/geoFenceGeoServerInstance",
+    "value": {
+      "url": "/geoserver/"
+    }
+  },
+  {
+    "op": "add",
+    "path": "/requestsConfigurationRules/0",
+    "value": {
+      "urlPattern": ".*/geoserver/rest/.*",
+      "headers": {
+        "Authorization": "Basic YWRtaW46Z2Vvc2VydmVy"
+      }
+    }
+  },
+  {
+    "op": "add",
+    "path": "/plugins/rulesmanager",
+    "value": [
+      {
+        "name": "Redirect"
+      },
+      {
+        "name": "BrandNavbar",
+        "cfg": {
+          "containerPosition": "header"
+        }
+      },
+      {
+        "name": "Home"
+      },
+      {
+        "name": "Login"
+      },
+      {
+        "name": "Language"
+      },
+      {
+        "name": "RulesDataGrid"
+      },
+      {
+        "name": "Notifications"
+      },
+      {
+        "name": "RulesEditor",
+        "cfg": {
+          "containerPosition": "columns",
+          "disableDetails": true
+        }
+      }
+    ]
+  }
+]
