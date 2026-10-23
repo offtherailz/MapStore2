@@ -1,9 +1,10 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
-import { login } from './helpers/auth.js';
+import { login, ensureSignedIn } from './helpers/auth.js';
 import { fixtureLayer, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
 import { saveFromViewer } from './helpers/details.js';
 import { countColor } from './helpers/pixels.js';
+import { routeLocalConfig } from './helpers/localConfig.js';
 
 const RED = '#ff0000';
 const WHITE = '#ffffff';
@@ -38,6 +39,42 @@ async function globePoint(page, dx, dy) {
     const box = await globe(page).boundingBox();
 
     return [box.x + box.width / 2 + dx, box.y + box.height / 2 + dy];
+}
+
+/** Zoom limits of the globe, in metres from the ground. */
+const MIN_ZOOM_DISTANCE = 100000;
+const MAX_ZOOM_DISTANCE = 5000000;
+
+/** Sets the zoom limits of the globe in the cesium options of the Map plugin. */
+function withZoomLimits(config) {
+    const plugins = config.plugins.desktop.map((plugin) => plugin?.name === 'Map'
+        ? { ...plugin, cfg: { ...plugin.cfg, mapOptions: { ...plugin.cfg?.mapOptions, cesium: {
+            ...plugin.cfg?.mapOptions?.cesium,
+            minimumZoomDistance: MIN_ZOOM_DISTANCE,
+            maximumZoomDistance: MAX_ZOOM_DISTANCE
+        } } } }
+        : plugin);
+
+    return { ...config, plugins: { ...config.plugins, desktop: plugins } };
+}
+
+/** Turns the mouse wheel over the centre of the globe. */
+async function wheel(page, steps, deltaY) {
+    await page.mouse.move(...await globePoint(page, 0, 0));
+    for (let step = 0; step < steps; step++) {
+        await page.mouse.wheel(0, deltaY);
+        await page.waitForTimeout(100);
+    }
+    // The camera keeps moving for a while after the last turn.
+    await page.waitForTimeout(2000);
+}
+
+/** Height of the camera, as saved with the map. */
+async function savedCameraHeight(page, api, mapId) {
+    await saveFromViewer(page);
+    const { viewerOptions } = (await api.getData(mapId)).map;
+
+    return viewerOptions.cameraPosition.height;
 }
 
 describeIfFeature('cesium', 'Map in 3D', () => {
@@ -158,5 +195,34 @@ describeIfFeature('cesium', 'Map in 3D', () => {
         await searchBar.locator('button:has(.glyphicon-search)').click();
 
         await expect.poll(async() => (await globe(page).screenshot()).equals(before), { timeout: 20000 }).toBe(false);
+    });
+
+    test('The zoom of the globe stays within the configured distances', fromScenario('Maps/Options/Cesium — UX for simple 3D navigation'), async({ page, api, data }) => {
+        await routeLocalConfig(page, withZoomLimits);
+        await page.reload();
+        await ensureSignedIn(page);
+        const map = await open3D(page, data, map3d());
+
+        await wheel(page, 40, -500);
+        expect(await savedCameraHeight(page, api, map.id)).toBeGreaterThanOrEqual(MIN_ZOOM_DISTANCE * 0.95);
+        await wheel(page, 40, 500);
+        expect(await savedCameraHeight(page, api, map.id)).toBeLessThanOrEqual(MAX_ZOOM_DISTANCE * 1.05);
+    });
+
+    test('Zoom to initial view brings the globe back to the saved camera', fromScenario('Maps/Options/Cesium — UX for simple 3D navigation'), async({ page, data }) => {
+        // From the saved camera the five cities of the fixture are in view; close to Rome,
+        // only Rome is.
+        const config = map3d([fixtureLayer()]);
+        config.map.viewerOptions = {
+            cameraPosition: { longitude: 12.5, latitude: 42.5, height: 2500000 },
+            orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 }
+        };
+        await open3D(page, data, config);
+        const saved = await globePixels(page, RED);
+
+        await wheel(page, 5, -300);
+        await expect.poll(() => globePixels(page, RED), { timeout: 15000 }).toBeLessThan(saved / 2);
+        await page.locator('#mapstore-zoomtomaxextent').click();
+        await expect.poll(() => globePixels(page, RED), { timeout: 15000 }).toBeGreaterThan(saved * 0.8);
     });
 });
