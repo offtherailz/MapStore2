@@ -4,6 +4,7 @@ import { login } from './helpers/auth.js';
 import { fixtureLayer, mapConfig, openMapViewer } from './helpers/map.js';
 import { annotationLayer, viewerContextPayload } from './helpers/content.js';
 import { openAppTarget } from './helpers/navigation.js';
+import { squareAnnotation, editAnnotations, applyAndSave, savedAnnotations } from './helpers/annotations.js';
 
 // The print service runs inside the MapStore container and downloads the layers itself:
 // the layer points to the GeoServer container by its network name, which the service
@@ -69,6 +70,35 @@ describeIfFeature('printing', 'Printing', () => {
 
         await openMapViewer(page, map.id);
         await printToPdf(page);
+    });
+
+    test('A vertex removed from an annotation polygon is left out of the map and of the print', fromScenario('Maps/Options/Annotations — Edit Coordinate on Annotation'), async({ page, api, data }) => {
+        const layer = fixtureLayer({ url: INTERNAL_WMS, search: undefined });
+        const background = { ...layer, id: 'e2e_background', title: 'E2E background', group: 'background' };
+        const map = await data.map({ data: mapConfig([background, squareAnnotation('E2E square annotation', [12.5, 41.9])]) });
+
+        await openMapViewer(page, map.id);
+        await editAnnotations(page, 'E2E square annotation');
+        await page.getByRole('button', { name: /Geometries/ }).click();
+        await page.locator('input[value="Polygon"]').click();
+        const latitudes = page.getByRole('textbox', { name: 'lat' });
+        await expect(latitudes).toHaveCount(4);
+        // Third vertex: 37.9, 13.5.
+        await latitudes.nth(2).locator('xpath=ancestor::*[.//button[.//*[contains(@class,"glyphicon-trash")]]][1]')
+            .locator('button:has(.glyphicon-trash)').click();
+        await expect(latitudes).toHaveCount(3);
+        await applyAndSave(page);
+
+        const [saved] = await savedAnnotations(api, map.id);
+        const [ring] = saved.features.find((feature) => feature.geometry.type === 'Polygon').geometry.coordinates;
+        expect(ring).toEqual([[11.5, 39.9], [13.5, 39.9], [11.5, 37.9], [11.5, 39.9]]);
+
+        await openPrint(page);
+        const { spec, printout } = await print(page);
+        expect(printout.ok()).toBe(true);
+        const printed = spec.layers.flatMap((printLayer) => printLayer.geoJson?.features ?? [])
+            .find((feature) => feature.geometry?.type === 'Polygon');
+        expect(printed.geometry.coordinates[0]).toHaveLength(4);
     });
 
     test('A map is printed to PDF', fromScenario('Maps/Options/Print — Print a map'), async({ page, data }) => {

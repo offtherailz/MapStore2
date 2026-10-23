@@ -3,53 +3,13 @@ import { login } from './helpers/auth.js';
 import { openMapViewer } from './helpers/map.js';
 import { moveAwayFromTooltips } from './helpers/navigation.js';
 import { annotationLayer } from './helpers/content.js';
+import { openToc, editAnnotations, applyAndSave, savedAnnotations, mapPoint } from './helpers/annotations.js';
 
 /** Rome: maps of this suite are centred on it, and seeded annotations put their marker there. */
 const ROME = [12.5, 41.9];
 
 function romeMap(layers = []) {
     return { version: 2, map: { projection: 'EPSG:900913', center: { x: ROME[0], y: ROME[1], crs: 'EPSG:4326' }, zoom: 6, layers } };
-}
-
-async function openToc(page) {
-    await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
-    await moveAwayFromTooltips(page);
-}
-
-/** Opens the annotations editor on an annotations layer of the TOC. */
-async function editAnnotations(page, title) {
-    await openToc(page);
-    await page.locator('.ms-node-layer').filter({ hasText: title }).click();
-    await moveAwayFromTooltips(page);
-    await page.locator('button.toc-toolbar-button:has(.glyphicon-pencil)').click();
-    await expect(page.getByRole('button', { name: /Geometries/ })).toBeVisible({ timeout: 15000 });
-}
-
-/** Applies the edited annotations, closes the editor, then saves the map. */
-async function applyAndSave(page) {
-    await page.locator('[class*="annotation"] button:has(.glyphicon-download)').first().click();
-    // Applying keeps the editor open.
-    await page.locator('[class*="annotation"] button:has(.glyphicon-1-close)').first().click();
-    const discard = page.getByRole('dialog').getByRole('button', { name: /^(Close|Yes|Confirm)$/ });
-    if (await discard.isVisible().catch(() => false)) {
-        await discard.click();
-    }
-    await expect(page.getByRole('button', { name: /Geometries/ })).toHaveCount(0, { timeout: 15000 });
-    await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
-    await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
-}
-
-async function savedAnnotations(api, mapId) {
-    const data = await (await api.context.get(`data/${mapId}`)).json();
-
-    return data.map.layers.filter((layer) => String(layer.id).startsWith('annotations:'));
-}
-
-/** Point in the map area at an offset from the centre of the viewport. */
-async function mapPoint(page, dx, dy) {
-    const box = await page.locator('.ol-viewport').boundingBox();
-
-    return [box.x + box.width / 2 + dx, box.y + box.height / 2 + dy];
 }
 
 test.describe('Annotations', () => {
