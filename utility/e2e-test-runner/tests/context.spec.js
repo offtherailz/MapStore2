@@ -1,7 +1,9 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { openAppTarget, dismissTutorial } from './helpers/navigation.js';
-import { CREATOR, STEPS, openContextCreator, fillGeneralSettings, wizardNext } from './helpers/context.js';
+import { CREATOR, STEPS, openContextCreator, fillGeneralSettings, wizardNext, findCard, editContext, saveContext } from './helpers/context.js';
+import { viewerContextPayload } from './helpers/content.js';
+import { fixtureLayer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { EXTENSION_TEXT, extensionZip } from './helpers/extension.js';
 import { createExtensionsClient } from './api/extensions.js';
 
@@ -132,5 +134,40 @@ test.describe('Application contexts', () => {
             await extensions.uninstall(extensionName).catch(() => {});
             await extensions.dispose();
         }
+    });
+
+    test('A plugin configuration edited in the creator is applied by the context', fromScenario('Context/Extension — Configure an extensions'), async({ page, api, data }) => {
+        const context = await data.context({ data: await viewerContextPayload(page, { layers: [fixtureLayer()] }) });
+
+        await test.step('Edit the configuration of the layer settings', async() => {
+            await editContext(page, await findCard(page, context.name));
+            await wizardNext(page);
+            await wizardNext(page);
+            await dismissTutorial(page, { timeout: 3000 });
+            // Plugin cards nest the cards of their children: the tools are those of the row
+            // titled exactly as the plugin.
+            await page.locator(`${CREATOR} .mapstore-side-card-container`)
+                .filter({ has: page.locator('.mapstore-side-card-title').getByText('Layer Settings', { exact: true }) })
+                .locator('button:has(.glyphicon-wrench)').click();
+            await page.locator('.plugin-configuration-editor .CodeMirror').evaluate((element) => element.CodeMirror.setValue(JSON.stringify({ cfg: { initialActiveTab: 'style' }, override: {} })));
+            await wizardNext(page);
+            await saveContext(page);
+
+            const saved = await (await api.context.get(`data/${context.id}`)).json();
+            expect(saved.plugins.desktop.find(({ name }) => name === 'TOCItemsSettings').cfg).toMatchObject({ initialActiveTab: 'style' });
+        });
+
+        await test.step('The layer settings of the context open on the style tab', async() => {
+            // Right after the creator saved, a context opened in the same page bounces back
+            // home: a new page load opens it.
+            await page.reload();
+            await ensureSignedIn(page);
+            await openAppTarget(page, `#/context/${context.name}`);
+            await expect(page.locator('.ol-viewport')).toBeVisible({ timeout: 30000 });
+            await openLayersDrawer(page);
+            await selectLayerNode(page, FIXTURE_LAYER_TITLE);
+            await layerToolbarButton(page, 'wrench').click();
+            await expect(page.locator('li.active a:has(.glyphicon-dropper)').filter({ visible: true })).toBeVisible({ timeout: 15000 });
+        });
     });
 });

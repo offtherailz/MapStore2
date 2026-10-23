@@ -1,7 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, logout } from './helpers/auth.js';
 import { openAppTarget, dismissTutorial } from './helpers/navigation.js';
-import { CREATOR, wizardNext } from './helpers/context.js';
+import { CREATOR, wizardNext, findCard, editContext, saveContext } from './helpers/context.js';
 import { contextPayload } from './helpers/content.js';
 import {
     openCardDetails,
@@ -11,33 +11,9 @@ import {
     setPermission
 } from './helpers/details.js';
 
-async function findCard(page, name) {
-    await openAppTarget(page, '#/');
-    await page.getByPlaceholder('Search...').first().fill(name);
-    const searched = page.waitForResponse((response) => response.url().includes('extjs/search/list')
-        && (response.request().postData() ?? '').includes(name));
-    await page.keyboard.press('Enter');
-    await searched;
-
-    return page.locator('.ms-resource-card').filter({ hasText: name });
-}
-
 async function signOut(page) {
     await openAppTarget(page, '#/');
     await logout(page);
-}
-
-/** Opens the context creator on an existing context, from its card. */
-async function editContext(page, card) {
-    await card.locator(':is(button, a):has(.glyphicon-pencil)').first().click();
-    await expect(page.locator(CREATOR)).toBeVisible({ timeout: 30000 });
-    await dismissTutorial(page);
-}
-
-async function saveContext(page) {
-    await dismissTutorial(page, { timeout: 3000 });
-    await page.locator(CREATOR).getByRole('button', { name: /^save$/i }).click();
-    await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
 }
 
 test.describe('Application context resources', () => {
