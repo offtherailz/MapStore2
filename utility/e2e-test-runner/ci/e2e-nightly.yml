@@ -1,0 +1,180 @@
+# Nightly E2E run of MapStore2 master and of its latest stable branch.
+#
+# Meant for a public repository of its own (copy this file to .github/workflows/): it
+# checks out MapStore2, copies the E2E runner into it from the branch where the runner
+# lives, and runs every profile against the nightly MapStore images published on Docker
+# Hub, so no WAR is built. Standard runners are free for public repositories.
+
+name: E2E nightly
+
+on:
+  schedule:
+    # Off the hour: scheduled runs are delayed most at the start of each hour.
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "MapStore2 branches to test, comma separated (empty: master and the latest stable)"
+        required: false
+        default: ""
+      profiles:
+        description: "Profiles to run, comma separated (empty: all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # keepalive commit
+  issues: write     # failure report
+
+env:
+  MAPSTORE_REPO: geosolutions-it/MapStore2
+  # Where the runner lives until it is merged into MapStore2.
+  RUNNER_REPO: offtherailz/MapStore2
+  RUNNER_REF: e2e-playwright-suites
+  PLAYWRIGHT_VERSION: "1.64.0"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Targets and profiles
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ inputs.targets }}
+          PROFILES: ${{ inputs.profiles }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TARGETS" ]]; then
+            stable=$(gh api "repos/${MAPSTORE_REPO}/branches" --paginate --jq '.[].name' \
+              | grep -E '^[0-9]{4}\.[0-9]{2}\.xx$' | sort -r | head -n 1)
+            TARGETS="master,${stable}"
+          fi
+          PROFILES="${PROFILES:-base,geoserver,geofence,oidc,ldap}"
+          # Nightly images: master-dev for master, <branch>-qa for a stable branch.
+          matrix=$(jq -cn --arg targets "$TARGETS" --arg profiles "$PROFILES" '
+            [ ($targets | split(",")[]) as $ref
+              | ($profiles | split(",")[]) as $profile
+              | { ref: $ref,
+                  image: ("geosolutionsit/mapstore2:" + (if $ref == "master" then "master-dev" else $ref + "-qa" end)),
+                  profile: $profile } ]')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix" | jq .
+
+  e2e:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.ref }} / ${{ matrix.profile }}
+    steps:
+      - name: Checkout MapStore2 ${{ matrix.ref }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.MAPSTORE_REPO }}
+          ref: ${{ matrix.ref }}
+          path: mapstore
+
+      - name: Checkout the runner
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.RUNNER_REPO }}
+          ref: ${{ env.RUNNER_REF }}
+          path: runner
+          sparse-checkout: |
+            utility/e2e-test-runner
+            docker/postgres
+
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          path: ci
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: Prepare the checkout
+        run: bash ci/prepare-checkout.sh mapstore runner
+
+      - name: Install Chromium
+        working-directory: mapstore
+        run: npx --prefix utility/e2e-test-runner playwright install --with-deps chromium
+
+      - name: Run profile ${{ matrix.profile }} on ${{ matrix.image }}
+        working-directory: mapstore
+        env:
+          CI: "true"
+        run: bash utility/e2e-test-runner/e2e-docker.sh --profiles "${{ matrix.profile }}" --image "${{ matrix.image }}"
+
+      - name: Summary
+        if: always()
+        working-directory: mapstore
+        run: |
+          {
+            echo "### ${{ matrix.ref }} / ${{ matrix.profile }} (${{ matrix.image }})"
+            if [[ -f reports/test-results/.last-run.json ]]; then
+              echo "Status: **$(jq -r '.status' reports/test-results/.last-run.json)**"
+              jq -r '.failedTests[]? | "- failed: " + .' reports/test-results/.last-run.json
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.ref }}-${{ matrix.profile }}
+          path: |
+            mapstore/reports/html
+            mapstore/reports/test-results
+            mapstore/e2e-docker-logs-*.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+  report:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open or update the failure issue
+        if: needs.e2e.result == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create e2e-nightly --color B60205 --description "Nightly E2E failures" 2>/dev/null || true
+          issue=$(gh issue list --label e2e-nightly --state open --json number --jq '.[0].number // empty')
+          body="Nightly E2E run failed: ${RUN_URL}"
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Nightly E2E failures" --label e2e-nightly --body "$body"
+          fi
+
+      # GitHub disables the schedule of a public repository after 60 days without
+      # activity: a commit every 50 days keeps it running.
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          last=$(git log -1 --format=%ct)
+          if (( $(date +%s) - last > 50 * 24 * 3600 )); then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Keep the nightly schedule alive"
+            git push
+          fi

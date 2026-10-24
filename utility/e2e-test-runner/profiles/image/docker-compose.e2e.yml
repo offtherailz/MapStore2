@@ -1,0 +1,11 @@
+version: "3.8"
+
+# Runs a published MapStore image instead of building one from product/target/mapstore.war,
+# e.g. the nightly geosolutionsit/mapstore2:master-dev. e2e-docker.sh adds this overlay
+# when --image is given.
+
+services:
+  mapstore:
+    image: "${MAPSTORE_IMAGE:?set by e2e-docker.sh --image}"
+    build: !reset null
+    pull_policy: always

@@ -11,6 +11,9 @@
 #   --profiles  <list>      Comma-separated profiles to run. Default: base,geoserver,oidc,ldap
 #   --list-profiles         Print available profiles and exit
 #   --skip-build            Skip the Maven WAR build (reuse product/target/mapstore.war)
+#   --image     <ref>       Run a published MapStore image instead of a local WAR, e.g.
+#                           geosolutionsit/mapstore2:master-dev (implies --skip-build).
+#                           The ldap profile uses the <ref>-ldap variant
 #   --no-fast-fail          Disable fast-fail on startup errors; wait full timeout
 #   --headed                Run tests in headed (browser visible) mode
 #   -h, --help              Show this help message
@@ -50,6 +53,7 @@ set -euo pipefail
 # ── defaults ──────────────────────────────────────────────────────────────────
 PROFILES="base,geoserver,oidc,ldap"
 SKIP_BUILD=false
+IMAGE=""
 FAST_FAIL=true
 HEADED_MODE=false
 LIST_PROFILES=false
@@ -70,6 +74,7 @@ while [[ $# -gt 0 ]]; do
         --profiles)       PROFILES="$2"; shift 2 ;;
         --list-profiles)  LIST_PROFILES=true; shift ;;
         --skip-build)     SKIP_BUILD=true; shift ;;
+        --image)          IMAGE="$2"; SKIP_BUILD=true; shift 2 ;;
         --no-fast-fail)   FAST_FAIL=false; shift ;;
         --headed)         HEADED_MODE=true; shift ;;
         -h|--help)
@@ -390,6 +395,16 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
     WAIT_GS="${PROFILE_WAIT_GS[$profile]}"
     WAIT_KC="${PROFILE_WAIT_KC[$profile]}"
     CARGS=$(compose_args "${PROFILE_COMPOSE[$profile]}" "${PROFILE_ENV_FILE[$profile]}")
+    if [[ -n "$IMAGE" ]]; then
+        # Published images build the LDAP flavour under the same tag with an -ldap suffix.
+        if [[ -n "$MAVEN" ]]; then
+            export MAPSTORE_IMAGE="${IMAGE}-${MAVEN}"
+        else
+            export MAPSTORE_IMAGE="$IMAGE"
+        fi
+        CARGS="$CARGS -f ${RUNNER_DIR}/profiles/image/docker-compose.e2e.yml"
+        echo "  MapStore image: $MAPSTORE_IMAGE"
+    fi
     CURRENT_CARGS="$CARGS"  # used by the cleanup trap
     CURRENT_PROFILE="$profile"
 
@@ -478,9 +493,11 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
     [[ -n "${E2E_IDENTITIES_JSON:-}" ]]  && EXTRA_ENV+=" E2E_IDENTITIES_JSON=${E2E_IDENTITIES_JSON}"
 
     set +e
+    # The runner CLI directly, not the npm script: a MapStore2 checkout the runner is
+    # copied into has no e2e scripts in its package.json.
     # shellcheck disable=SC2086
     env BASE_URL="${PROFILE_BASE_URL[$profile]}" $EXTRA_ENV \
-        npm run e2e -- --suites "$SUITES" $([ "$HEADED_MODE" = "true" ] && echo "--headed" || true)
+        node "${RUNNER_DIR}/bin/e2e-test-runner.js" --suites "$SUITES" $([ "$HEADED_MODE" = "true" ] && echo "--headed" || true)
     PROFILE_EXIT=$?
     set -e
 
