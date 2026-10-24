@@ -130,14 +130,22 @@ function findShapes(png, color, { tolerance = 40, minSize = 10 } = {}) {
 /**
  * Number of pixels of the map viewport drawn in a colour. The side panels open over the
  * map are masked, so their swatches and previews are not counted.
+ *
+ * A map mounted again while the screenshot is taken detaches its viewport: the screenshot
+ * is then taken of the new one.
  */
 async function mapPixels(page, color, tolerance) {
-    const screenshot = await page.locator('.ol-viewport, .cesium-widget').first().screenshot({
-        mask: [page.locator('.ms-side-panel, .ms-geostory-map-editor')],
-        maskColor: '#ff00ff'
-    });
-
-    return countColor(screenshot, color, tolerance);
+    const viewport = page.locator('.ol-viewport, .cesium-widget').first();
+    const options = { mask: [page.locator('.ms-side-panel, .ms-geostory-map-editor')], maskColor: '#ff00ff' };
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return countColor(await viewport.screenshot(options), color, tolerance);
+        } catch (error) {
+            if (attempt === 3 || !/not attached to the DOM/.test(error.message)) {
+                throw error;
+            }
+        }
+    }
 }
 
 export { decodePng, countColor, findShapes, mapPixels };
