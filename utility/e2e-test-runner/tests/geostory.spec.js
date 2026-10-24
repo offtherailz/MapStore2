@@ -3,6 +3,20 @@ import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { openGeostory, enterEditMode, addSection, saveGeostory } from './helpers/geostory.js';
 
+/**
+ * Replaces the text of a content editor of the story. A new section mounts its editor
+ * again right after it appears, losing what was typed: the text is typed again until the
+ * editor holds it.
+ */
+async function writeContent(page, editor, text) {
+    await expect(async() => {
+        await editor.click({ timeout: 2000 });
+        await page.keyboard.press('ControlOrMeta+a');
+        await editor.pressSequentially(text, { delay: 20 });
+        await expect(editor).toContainText(text, { timeout: 2000 });
+    }).toPass({ timeout: 30000 });
+}
+
 test.describe('GeoStory', () => {
     test.beforeEach(async({ page }) => {
         await login(page);
@@ -27,12 +41,7 @@ test.describe('GeoStory', () => {
         await test.step('Add a title section and write into it', async() => {
             await addSection(page, 'title');
 
-            const editor = page.locator('[contenteditable="true"]').first();
-            await expect(editor).toBeVisible({ timeout: 15000 });
-            await editor.click();
-            await page.keyboard.press('ControlOrMeta+a');
-            await editor.pressSequentially(sectionTitle, { delay: 20 });
-            await expect(editor).toContainText(sectionTitle);
+            await writeContent(page, page.locator('[contenteditable="true"]').first(), sectionTitle);
         });
 
         await test.step('Save the story and reload it', async() => {
@@ -97,21 +106,13 @@ test.describe('GeoStory', () => {
 
         await test.step('Write a title section', async() => {
             await addSection(page, 'title');
-            const editor = page.locator('[contenteditable="true"]').first();
-            await expect(editor).toBeVisible({ timeout: 15000 });
-            await editor.click();
-            await page.keyboard.press('ControlOrMeta+a');
-            await editor.pressSequentially(titleText, { delay: 20 });
-            await expect(editor).toContainText(titleText);
+            await writeContent(page, page.locator('[contenteditable="true"]').first(), titleText);
         });
 
         await test.step('Write a paragraph section', async() => {
             await addSection(page, 'paragraph');
             await expect(page.getByText('Insert text here...')).toBeVisible({ timeout: 15000 });
-            const editor = page.locator('[contenteditable="true"]').last();
-            await editor.click();
-            await editor.pressSequentially(paragraphText, { delay: 20 });
-            await expect(editor).toContainText(paragraphText);
+            await writeContent(page, page.locator('[contenteditable="true"]').last(), paragraphText);
         });
 
         await test.step('Save, reopen and find both texts', async() => {
