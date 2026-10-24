@@ -72,19 +72,19 @@ test.describe('Dashboard views', () => {
 
         await test.step('Add a second view and name it', async() => {
             await addView(page, 'E2E second');
-            expect(await viewNames(page)).toEqual(['E2E first', 'E2E second']);
+            await expect.poll(() => viewNames(page)).toEqual(['E2E first', 'E2E second']);
         });
 
         await test.step('Move the second view to the left and back', async() => {
             let menu = await openViewMenu(page, 'E2E second');
             await expect(menuEntry(menu, 'Move right')).toHaveClass(/disabled/);
             await menu.getByRole('menuitem', { name: 'Move left' }).click();
-            expect(await viewNames(page)).toEqual(['E2E second', 'E2E first']);
+            await expect.poll(() => viewNames(page)).toEqual(['E2E second', 'E2E first']);
 
             menu = await openViewMenu(page, 'E2E second');
             await expect(menuEntry(menu, 'Move left')).toHaveClass(/disabled/);
             await menu.getByRole('menuitem', { name: 'Move right' }).click();
-            expect(await viewNames(page)).toEqual(['E2E first', 'E2E second']);
+            await expect.poll(() => viewNames(page)).toEqual(['E2E first', 'E2E second']);
         });
 
         await test.step('Remove a view, add another one and save', async() => {
@@ -107,7 +107,7 @@ test.describe('Dashboard views', () => {
             await openAppTarget(page, '#/');
             await logout(page);
             await openDashboard(page, dashboard.id);
-            expect(await viewNames(page)).toEqual(['E2E first', 'E2E third']);
+            await expect.poll(() => viewNames(page)).toEqual(['E2E first', 'E2E third']);
             await expect(page.locator(`${VIEWS} .ms-layout-view button:has(.glyphicon-option-vertical)`)).toHaveCount(0);
         });
     });

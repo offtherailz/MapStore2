@@ -1,7 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, logout } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { CREATOR, wizardNext, findCard, editContext, saveContext } from './helpers/context.js';
+import { CREATOR, openContextCreator, wizardNext, findCard, editContext, saveContext } from './helpers/context.js';
 import { contextPayload } from './helpers/content.js';
 import {
     openCardDetails,
@@ -94,9 +94,7 @@ test.describe('Application context resources', () => {
 
         await test.step('Import it in a new context', async() => {
             await openAppTarget(page, '#/');
-            await page.getByRole('button', { name: 'Add Resource' }).click();
-            await page.getByRole('menuitem', { name: 'Create context' }).click();
-            await expect(page.locator(CREATOR)).toBeVisible({ timeout: 30000 });
+            await openContextCreator(page);
             // As for the export, an overlay takes the file.
             await page.locator(CREATOR).getByRole('button', { name: 'Import' }).click();
             await page.locator('input[type="file"]').last().setInputFiles(test.info().outputPath('context.json'));

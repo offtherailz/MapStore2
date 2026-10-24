@@ -52,8 +52,14 @@ function pickerDate(days) {
 /** Types a date in a filter date picker: only key events and a blur apply it. */
 async function typeFilterDate(page, label, value) {
     const input = page.locator(`xpath=//*[normalize-space(text())="${label}"]/following::input[1]`);
-    await input.pressSequentially(value);
-    await input.press('Tab');
+    // The filter panel can render again while it loads, dropping what was typed: the date
+    // is typed again until the field keeps it.
+    await expect(async() => {
+        await input.fill('');
+        await input.pressSequentially(value);
+        await input.press('Tab');
+        await expect(input).toHaveValue(value, { timeout: 2000 });
+    }).toPass({ timeout: 20000 });
 }
 
 /** 1x1 PNG uploaded as thumbnail. */

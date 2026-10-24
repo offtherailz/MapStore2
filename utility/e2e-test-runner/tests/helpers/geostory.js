@@ -49,9 +49,14 @@ async function addSection(page, type) {
     }).toPass({ timeout: 20000 });
 }
 
-/** Saves the story resource through the top toolbar. */
+/**
+ * Saves the story resource through the top toolbar. The confirmation of a previous save
+ * can still be on screen, so the save is the upload of the story data.
+ */
 async function saveGeostory(page) {
+    const saved = page.waitForResponse((r) => /\/rest\/geostore\/data\/\d+/.test(r.url()) && r.request().method() === 'PUT');
     await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
+    expect((await saved).ok()).toBe(true);
     await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
 }
 

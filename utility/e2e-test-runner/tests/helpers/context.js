@@ -11,11 +11,21 @@ import { openAppTarget } from './navigation.js';
 const CREATOR = '#page-context-creator';
 const STEPS = ['General Settings', 'Configure Map', 'Configure Plugins', 'Theme'];
 
+/**
+ * Resolves once the creator has loaded the list of the plugins: it sets up the wizard
+ * again with it, clearing what was typed in the fields before.
+ */
+function creatorLoaded(page) {
+    return page.waitForResponse((r) => r.url().includes('pluginsConfig.json'));
+}
+
 /** Opens the creator through the homepage menu: a hash jump alone bounces back home. */
 async function openContextCreator(page) {
+    const ready = creatorLoaded(page);
     await page.getByRole('button', { name: 'Add Resource' }).click();
     await page.getByRole('menuitem', { name: 'Create context' }).click();
     await expect(page.locator(CREATOR)).toBeVisible({ timeout: 30000 });
+    await ready;
 }
 
 /**
@@ -61,8 +71,10 @@ async function findCard(page, name) {
 
 /** Opens the context creator on an existing context, from its card. */
 async function editContext(page, card) {
+    const ready = creatorLoaded(page);
     await card.locator(':is(button, a):has(.glyphicon-pencil)').first().click();
     await expect(page.locator(CREATOR)).toBeVisible({ timeout: 30000 });
+    await ready;
 }
 
 /** Saves the context from the last step of the wizard, which then goes back home. */

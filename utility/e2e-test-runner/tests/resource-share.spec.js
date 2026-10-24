@@ -25,8 +25,13 @@ const TYPES = [
         create: (data, text) => data.geostory({ data: titledStory([text, `${text} second`]) }),
         open: openGeostory,
         async openShare(page) {
-            await page.locator('.ms-brand-navbar button:has(.glyphicon-menu-hamburger)').click();
-            await page.locator('a:has(.glyphicon-share-alt)').first().click();
+            // The menu of the story can ignore a click while the story is still loading.
+            await expect(async() => {
+                if (!await page.locator('a:has(.glyphicon-share-alt)').first().isVisible()) {
+                    await page.locator('.ms-brand-navbar button:has(.glyphicon-menu-hamburger)').click();
+                }
+                await page.locator('a:has(.glyphicon-share-alt)').first().click({ timeout: 2000 });
+            }).toPass({ timeout: 20000 });
         }
     }
 ];
