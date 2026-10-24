@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI } fro
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { wizardNext, saveWidget, selectComboByLabel, commitTextWidgetBody } from './helpers/dashboard.js';
+import { wizardNext, saveWidget, selectComboByLabel, startTextWidget, commitTextWidgetBody } from './helpers/dashboard.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { insertFeature, deleteFeatures } from './api/wfs.js';
@@ -19,13 +19,21 @@ async function newWidget(page, type, title = FIXTURE_LAYER_TITLE) {
     await selectLayerNode(page, title);
     await layerToolbarButton(page, 'widgets').click();
     await expect(page.getByText('Select the widget type')).toBeVisible({ timeout: 15000 });
+    if (type === 'Text') {
+        await startTextWidget(page);
+    }
     await page.getByText(type, { exact: true }).first().click();
 }
 
 /** Moves to the options step, gives the widget a title and saves it on the map. */
 async function saveWithTitle(page, title) {
-    await wizardNext(page);
-    await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+    // The next arrow does nothing while the preview of the widget is still loading.
+    const titleInput = page.getByText('Title', { exact: true }).locator('xpath=following::input[1]');
+    await expect(async() => {
+        await wizardNext(page);
+        await expect(titleInput).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20000 });
+    await titleInput.fill(title);
     await saveWidget(page);
     await expect(page.locator('.mapstore-widget-card').filter({ hasText: title.slice(0, 1) }).first()).toBeVisible({ timeout: 20000 });
 }

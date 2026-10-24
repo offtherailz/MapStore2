@@ -1,6 +1,6 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login } from './helpers/auth.js';
-import { openAppTarget, dismissTutorial } from './helpers/navigation.js';
+import { openAppTarget } from './helpers/navigation.js';
 import { openGeostory, enterEditMode, addSection, saveGeostory } from './helpers/geostory.js';
 
 test.describe('GeoStory', () => {
@@ -49,7 +49,6 @@ test.describe('GeoStory', () => {
             await page.getByRole('button', { name: 'Add Resource' }).click();
             await page.getByRole('menuitem', { name: 'Create geostory' }).click();
             await expect(page.locator('.ms-brand-navbar')).toBeVisible({ timeout: 30000 });
-            await dismissTutorial(page);
         });
 
         await test.step('Save it under a unique name', async() => {
@@ -123,7 +122,7 @@ test.describe('GeoStory', () => {
         });
     });
 
-    test('Section content can be removed', async({ page, data }) => {
+    test('Section content can be removed', async({ page, api, data }) => {
         const story = await data.geostory();
 
         await openGeostory(page, story.id);
@@ -131,17 +130,27 @@ test.describe('GeoStory', () => {
         await addSection(page, 'title');
         await expect(page.getByText('Title Section')).toBeVisible({ timeout: 15000 });
 
+        // Control: saved before the removal, the story holds the section.
+        await saveGeostory(page);
+        expect((await api.getData(story.id)).sections).toHaveLength(1);
+
         await test.step('Remove the content of the section and confirm', async() => {
             await expect(page.locator('[contenteditable="true"]')).toHaveCount(1);
 
-            // The section toolbar sits at the right edge of the content, and its trash
-            // removes the content block, not the section itself.
+            // The section toolbar sits at the right edge of the content. A title section holds
+            // a single content: removing it leaves no section in the story.
             await page.getByText('Title Section').hover();
             await page.locator('button.square-button.no-border:has(.glyphicon-trash)').first().click();
             await expect(page.getByText('Do you want to remove this content from the story?')).toBeVisible();
             await page.getByRole('button', { name: 'Yes' }).click();
 
             await expect(page.locator('[contenteditable="true"]')).toHaveCount(0, { timeout: 15000 });
+        });
+
+        await test.step('The saved story has no section left', async() => {
+            await saveGeostory(page);
+            const saved = await api.getData(story.id);
+            expect(saved.sections ?? []).toHaveLength(0);
         });
     });
 });

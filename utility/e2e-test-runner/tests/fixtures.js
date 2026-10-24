@@ -37,12 +37,21 @@ const THUMBNAIL_DATA_URI = 'data:image/png;base64,'
 
 const test = base.extend({
     /**
-     * Every page starts with the cookie policy accepted: the banner covers the bottom of
-     * the viewport and intercepts clicks on whatever sits under it.
+     * Every page starts with the cookie policy accepted and the guided tours turned off:
+     * the cookie banner and the tour overlay both intercept clicks on what sits under them.
      */
     page: async({ page }, use) => {
         // Legacy key, still honoured by epics/cookies.js and independent of the storage prefix.
         await page.addInitScript(() => window.localStorage.setItem('cookies-policy-approved', 'true'));
+        // A tour does not start once its "do not show again" flag is stored, under the key
+        // `[namespace:]mapstore.plugin.tutorial.<tour id>.disabled`. The tours have many
+        // ids, so every such key reads as set.
+        await page.addInitScript(() => {
+            const getItem = Storage.prototype.getItem;
+            Storage.prototype.getItem = function(key) {
+                return /mapstore\.plugin\.tutorial\..+\.disabled$/.test(key) ? 'true' : getItem.call(this, key);
+            };
+        });
         await use(page);
     },
 

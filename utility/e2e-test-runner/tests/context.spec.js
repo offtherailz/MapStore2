@@ -1,6 +1,6 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
-import { openAppTarget, dismissTutorial } from './helpers/navigation.js';
+import { openAppTarget } from './helpers/navigation.js';
 import { CREATOR, STEPS, openContextCreator, fillGeneralSettings, wizardNext, findCard, editContext, saveContext } from './helpers/context.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { fixtureLayer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE } from './helpers/map.js';
@@ -42,7 +42,6 @@ test.describe('Application contexts', () => {
         });
 
         await test.step('Save the context', async() => {
-            await dismissTutorial(page, { timeout: 3000 });
             await page.locator(CREATOR).getByRole('button', { name: /^save$/i }).click();
             await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
         });
@@ -76,7 +75,6 @@ test.describe('Application contexts', () => {
                 await fillGeneralSettings(page, contextName);
                 await wizardNext(page);
                 await wizardNext(page);
-                await dismissTutorial(page, { timeout: 3000 });
 
                 await page.locator(`${CREATOR} button:has(.glyphicon-upload)`).first().click();
                 const dialog = page.locator('.modal-dialog').filter({ hasText: 'Install a MapStore plugin' });
@@ -93,7 +91,6 @@ test.describe('Application contexts', () => {
                 await pluginCard(page, extensionName).locator('.mapstore-side-card-title').click();
                 await page.locator(CREATOR).getByRole('button', { name: '>', exact: true }).click();
                 await wizardNext(page);
-                await dismissTutorial(page, { timeout: 3000 });
                 await page.locator(CREATOR).getByRole('button', { name: /^save$/i }).click();
                 await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
                 // The creator goes back to the homepage once the context is saved.
@@ -123,7 +120,6 @@ test.describe('Application contexts', () => {
                 await fillGeneralSettings(page, `${contextName}x`);
                 await wizardNext(page);
                 await wizardNext(page);
-                await dismissTutorial(page, { timeout: 3000 });
                 await pluginCard(page, extensionName).locator('button:has(.glyphicon-trash)').click();
                 const confirm = page.locator('.modal-dialog').filter({ hasText: 'Are you sure you want to remove the extension?' });
                 await confirm.getByRole('button', { name: 'Yes' }).click();
@@ -143,7 +139,6 @@ test.describe('Application contexts', () => {
             await editContext(page, await findCard(page, context.name));
             await wizardNext(page);
             await wizardNext(page);
-            await dismissTutorial(page, { timeout: 3000 });
             // Plugin cards nest the cards of their children: the tools are those of the row
             // titled exactly as the plugin.
             await page.locator(`${CREATOR} .mapstore-side-card-container`)

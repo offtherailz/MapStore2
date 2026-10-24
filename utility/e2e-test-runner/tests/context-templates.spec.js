@@ -5,7 +5,7 @@ import { openAppTarget } from './helpers/navigation.js';
 import { fixtureLayer, mapConfig, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { contextPayload } from './helpers/content.js';
 import { CREATOR, wizardNext, findCard, editContext, saveContext } from './helpers/context.js';
-import { dismissTutorial } from './helpers/navigation.js';
+
 
 /** Context offering map templates from its menu, with a TOC to see what they load. */
 function templatesContext(templateIds) {
@@ -80,7 +80,6 @@ describeIfFeature('geoserverIntegration', 'Context map templates', () => {
         await editContext(page, await findCard(page, context.name));
         await wizardNext(page);
         await wizardNext(page);
-        await dismissTutorial(page, { timeout: 3000 });
         await page.locator(`${CREATOR} .mapstore-side-card-container`)
             .filter({ has: page.locator('.mapstore-side-card-title').getByText('Map Templates', { exact: true }) })
             .locator('button:has(.glyphicon-1-map)').click();

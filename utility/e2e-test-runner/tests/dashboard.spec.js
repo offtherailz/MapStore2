@@ -1,7 +1,7 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
-import { openAppTarget, dismissTutorial } from './helpers/navigation.js';
+import { openAppTarget } from './helpers/navigation.js';
 import { FIXTURE_LAYER_TITLE, FIXTURE_FEATURES } from './helpers/map.js';
 import {
     WIDGET_TYPES,
@@ -108,7 +108,6 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
             await page.getByRole('button', { name: 'Add Resource' }).click();
             await page.getByRole('menuitem', { name: 'Create dashboard' }).click();
             await expect(page.locator('.ms-brand-navbar')).toBeVisible({ timeout: 30000 });
-            await dismissTutorial(page);
         });
 
         await test.step('Save it under a unique name', async() => {

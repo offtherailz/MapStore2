@@ -6,7 +6,7 @@
  */
 
 import { expect } from '@playwright/test';
-import { openAppTarget, dismissTutorial, moveAwayFromTooltips } from './navigation.js';
+import { openAppTarget, moveAwayFromTooltips } from './navigation.js';
 
 /** Widget types offered by the wizard. */
 const WIDGET_TYPES = ['Chart', 'Text', 'Table', 'Counter', 'Map', 'Filter selector'];
@@ -18,7 +18,17 @@ const WIDGET_TYPES = ['Chart', 'Text', 'Table', 'Counter', 'Map', 'Filter select
 async function openDashboard(page, id) {
     await openAppTarget(page, `#/dashboard/${id}`);
     await expect(page.locator('.ms-brand-navbar')).toBeVisible({ timeout: 30000 });
-    await dismissTutorial(page);
+}
+
+/**
+ * Takes over the timers of the page for the text widget about to be built.
+ *
+ * The Draft.js editor of a text widget pushes its content to the widget with a 300 ms
+ * debounce and exposes no DOM signal for it: with the clock of the page under the test
+ * control, {@link commitTextWidgetBody} runs that debounce out instead of waiting for it.
+ */
+async function startTextWidget(page) {
+    await page.clock.install();
 }
 
 /**
@@ -29,19 +39,19 @@ async function openDashboard(page, id) {
 async function addWidget(page, type) {
     await page.locator('button.btn-tray:has(.glyphicon-plus)').first().click();
     await expect(page.getByText('Select the widget type')).toBeVisible({ timeout: 15000 });
+    if (type === 'Text') {
+        await startTextWidget(page);
+    }
     await page.getByText(type, { exact: true }).first().click();
 }
 
 /**
- * Flushes the body of a text widget into the widget being built.
- *
- * The Draft.js editor pushes its content to the widget with a debounce and exposes no
- * DOM signal for it, so the editor is blurred and the debounce waited out. Saving the
- * widget any earlier stores an empty body.
+ * Flushes the body of the text widget being built into the widget, then gives the page
+ * its timers back. Saving the widget any earlier stores an empty body.
  */
 async function commitTextWidgetBody(page) {
-    await page.getByPlaceholder('Insert title...').click();
-    await page.waitForTimeout(1500);
+    await page.clock.runFor(1000);
+    await page.clock.resume();
 }
 
 /** Advances the wizard to the next step. */
@@ -69,17 +79,20 @@ async function selectCombo(page, index, option) {
 }
 
 /**
- * Picks a value in the combo that follows a field label.
+ * Picks a value in the combo of a field, addressed by its label.
  *
  * The chart step mixes chart/trace selectors with the data ones, so positions are not
- * stable: the label is the only reliable anchor.
+ * stable: the combo is searched in the closest container of the label that holds one,
+ * after the label, so fields moved around it do not change the result.
  *
  * @param {string} label e.g. 'X Attribute', 'Operation'
  * @param {string} option option label to pick
  */
 async function selectComboByLabel(page, label, option) {
+    const text = `normalize-space(text())="${label}"`;
     const combo = page.locator(
-        `xpath=//*[normalize-space(text())="${label}"]/following::*[contains(@class,"Select-control")][1]`
+        `xpath=((//*[${text}])[1]/ancestor::*[.//*[contains(@class,"Select-control")]][1]`
+        + `//*[contains(@class,"Select-control")][preceding::*[${text}]])[1]`
     );
 
     await combo.click();
@@ -109,6 +122,7 @@ export {
     wizardNext,
     saveWidget,
     saveDashboard,
+    startTextWidget,
     commitTextWidgetBody,
     selectCombo,
     selectComboByLabel,

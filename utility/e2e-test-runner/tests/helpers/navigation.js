@@ -54,27 +54,4 @@ async function moveAwayFromTooltips(page) {
     await page.locator('[role="tooltip"]').first().waitFor({ state: 'hidden' }).catch(() => {});
 }
 
-/**
- * Dismisses the guided tour shown on the first visit of a viewer.
- *
- * The tour renders a full page overlay that swallows every click, so specs have to get
- * rid of it before touching the UI. It is not always there, hence the soft check.
- *
- * @param {import('@playwright/test').Page} page
- */
-async function dismissTutorial(page, { timeout = 8000 } = {}) {
-    const overlay = page.locator('.joyride-overlay');
-
-    // The tour mounts a moment after the viewer, so waiting for it is what makes this
-    // reliable: a plain visibility check can run before the overlay exists.
-    await overlay.waitFor({ state: 'visible', timeout }).catch(() => {});
-
-    const skip = page.getByRole('button', { name: 'Skip' });
-
-    if (await skip.isVisible().catch(() => false)) {
-        await skip.click();
-        await overlay.waitFor({ state: 'detached', timeout }).catch(() => {});
-    }
-}
-
-export { resolveAppUrl, openAppTarget, moveAwayFromTooltips, dismissTutorial };
+export { resolveAppUrl, openAppTarget, moveAwayFromTooltips };
