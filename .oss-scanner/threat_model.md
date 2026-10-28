@@ -6,7 +6,7 @@ disclosure policy is in [SECURITY.md](../SECURITY.md).
 ## What this project does and where untrusted input enters
 
 MapStore is a WebGIS framework: a React/Redux single page application (`web/client/`) and a Java 17
-web application (`java/`, packaged by `product/` as `mapstore.war`) that bundles
+web application (`backend/`, packaged by `product/` as `mapstore.war`) that bundles
 [GeoStore](https://github.com/geosolutions-it/geostore) (storage of maps, dashboards, stories, contexts,
 users and permissions) and the [HTTP Proxy](https://github.com/geosolutions-it/http-proxy). Public
 instances serve anonymous visitors; logged-in users create and share content; administrators configure
@@ -62,15 +62,15 @@ Highest priority:
   Details/resource descriptions, Catalog, TOC layer metadata, Annotations, Share/Permalink, Map import.
 - URL handling: `web/client/epics/queryparams.js`, `utils/QueryParamsUtils.js`, the routers in
   `web/client/product/`.
-- Backend: `java/services/src/main/java/it/geosolutions/mapstore/controllers/` (configs, assets, extensions,
-  `SetParamsController`, `UploadPluginController`), `java/web/src/main/webapp/WEB-INF/web.xml` and the
-  Spring configuration in `java/web/src/main/resources/` (with the GeoStore security context it loads).
+- Backend: `backend/services/src/main/java/it/geosolutions/mapstore/controllers/` (configs, assets, extensions,
+  `SetParamsController`, `UploadPluginController`), `backend/web/src/main/webapp/WEB-INF/web.xml` and the
+  Spring configuration in `backend/web/src/main/resources/` (with the GeoStore security context it loads).
 
 Lower priority: `docs/`, `utility/`, `build/`, `binary/`, test resources and `*-test.js(x)` files (out of
 scope).
 
 `project/` holds the templates a new downstream project is created from. They are meant to reproduce the
-product (`product/`, `java/web/`): report them only where they are not aligned with it, for example a
+product (`product/`, `backend/web/`): report them only where they are not aligned with it, for example a
 template that lacks a protection the product configuration has.
 
 Working rules: a test that asserts a behaviour marks it as deliberate. Read the code and probe the running

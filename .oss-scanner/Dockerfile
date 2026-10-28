@@ -19,7 +19,7 @@ WORKDIR /src
 RUN npm install --no-audit --no-fund \
     && NODE_OPTIONS=--max-old-space-size=8192 npm run fe:build
 
-# Backend (java/ services, web, printing) and the mapstore.war in product/target. Java tests run here;
+# Backend (backend/ services, web, printing) and the mapstore.war in product/target. Java tests run here;
 # a failing test is reported but does not fail the image.
 RUN mvn -B -ntp install -Pprinting -Dmaven.test.failure.ignore=true
 
