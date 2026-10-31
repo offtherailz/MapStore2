@@ -321,7 +321,7 @@ wait_mapstore() {
 }
 
 wait_geoserver() {
-    wait_http "GeoServer" "$GEOSERVER_CONTAINER" "http://localhost:8082/geoserver/web/" "${1:-120}" 30
+    wait_http "GeoServer" "$GEOSERVER_CONTAINER" "http://localhost:8082/geoserver/web/" "${1:-360}" 30
 }
 
 # The realm discovery document is the first thing MapStore needs from Keycloak.
