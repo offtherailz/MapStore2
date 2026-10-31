@@ -52,6 +52,12 @@ const test = base.extend({
                 return /mapstore\.plugin\.tutorial\..+\.disabled$/.test(key) ? 'true' : getItem.call(this, key);
             };
         });
+        // The privacy panel covers the page until it is answered. With optional categories
+        // configured it offers "reject" (necessary cookies only); with none, only "close".
+        const privacyPanel = page.locator('section.mapstore-privacy-panel');
+        await page.addLocatorHandler(privacyPanel, async(panel) => {
+            await panel.locator('#privacy-reject, #privacy-close').first().click();
+        });
         await use(page);
     },
 
