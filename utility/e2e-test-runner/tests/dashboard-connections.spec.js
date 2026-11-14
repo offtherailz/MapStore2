@@ -42,6 +42,24 @@ async function connect(page) {
     await expect(page.locator('button:has(.glyphicon-plug)').filter({ visible: true }).first()).toBeVisible();
 }
 
+/**
+ * Zooms the map widget out with the mouse wheel until the connected widget shows what
+ * `check` expects: the number of steps depends on the size of the widget.
+ */
+async function zoomOutUntil(page, check) {
+    const map = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E map widget' })
+        .locator('.ol-viewport, canvas').first();
+
+    await expect(async() => {
+        await map.hover();
+        await page.mouse.wheel(0, 600);
+        await check();
+    }).toPass({ timeout: 45000 });
+}
+
+/** Population of all the fixture cities: Roma, Milano, Napoli, Firenze and Genova. */
+const TOTAL_POPULATION = 2748000 + 1352000 + 913000 + 361000 + 561000;
+
 describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => {
     let mapName;
 
@@ -66,6 +84,9 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => 
         await saveWithTitle(page, 'E2E connected table');
         // Only Rome is in the view of the map.
         await expect(page.getByText('1 Item', { exact: true })).toBeVisible({ timeout: 30000 });
+
+        // Zooming out brings the other cities in view, and in the table.
+        await zoomOutUntil(page, () => expect(page.getByText(`${FIXTURE_FEATURES.length} Items`, { exact: true })).toBeVisible({ timeout: 4000 }));
     });
 
     test('A counter connected to the map counts the features in view', fromScenario('Dashboard/Widget_Connections — Map-Counter connection'), async({ page, data }) => {
@@ -82,6 +103,9 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => 
         await wizardNext(page);
         await saveWithTitle(page, 'E2E connected counter');
         await expect(page.locator('.mapstore-widget-card').getByText('2748000')).toBeVisible({ timeout: 30000 });
+
+        // Zooming out brings the other cities in view, and in the sum.
+        await zoomOutUntil(page, () => expect(page.locator('.mapstore-widget-card').getByText(String(TOTAL_POPULATION))).toBeVisible({ timeout: 4000 }));
     });
 
     test('A pie chart connected to the map groups the features in view', fromScenario('Dashboard/Widget_Connections — Map-Chart connections'), async({ page, data }) => {
@@ -108,6 +132,9 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => 
         }, { timeout: 15000 }).toBe(true);
         await saveWithTitle(page, 'E2E connected chart');
         await expect(page.locator('.mapstore-widget-card .js-plotly-plot').last().getByText('100%')).toBeVisible({ timeout: 30000 });
+
+        // Zooming out brings the other cities in view: the capital is no longer the whole pie.
+        await zoomOutUntil(page, () => expect(page.locator('.mapstore-widget-card .js-plotly-plot').last().getByText('100%')).toHaveCount(0, { timeout: 4000 }));
     });
 
     test('A legend widget shows the layers of the map', fromScenario('Dashboard/Widget_Connections — Map-Legend connections'), async({ page, data }) => {
