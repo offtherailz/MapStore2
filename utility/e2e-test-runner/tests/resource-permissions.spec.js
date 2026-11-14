@@ -1,6 +1,6 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, logout } from './helpers/auth.js';
-import { openAppTarget } from './helpers/navigation.js';
+import { openAppTarget, openDropdown } from './helpers/navigation.js';
 import { openDashboard, addWidget, commitTextWidgetBody, saveWidget, saveDashboard } from './helpers/dashboard.js';
 import { openGeostory, enterEditMode, addSection, saveGeostory } from './helpers/geostory.js';
 import {
@@ -38,7 +38,15 @@ const TYPES = [
         feature: 'GeoStory/CreateDelete',
         create: (data) => data.geostory(),
         open: openGeostory,
-        openTools: (page) => page.locator('.ms-brand-navbar button:has(.glyphicon-menu-hamburger)').click(),
+        // The story is requested a second time right after it shows up, and the navbar drawn
+        // again closes a menu opened in between.
+        openTools: async(page) => {
+            await page.waitForLoadState('networkidle');
+            await openDropdown(
+                page.locator('.ms-brand-navbar button:has(.glyphicon-menu-hamburger)'),
+                page.locator(':is(button, a):has(.glyphicon-download)').first()
+            );
+        },
         async edit(page) {
             await enterEditMode(page);
             await addSection(page, 'title');
