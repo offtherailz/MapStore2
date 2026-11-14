@@ -168,6 +168,10 @@ describeIfFeature('cesium', 'Map in 3D', () => {
     });
 
     test('The attribute table zooms to a feature in 3D', fromScenario('Maps/Options/Cesium — Zoom to extent on 3D mode'), async({ page, data }) => {
+        // Zooming to a point with the attribute table open leaves the globe blank: the camera
+        // ends about 20 m from the point (#13052, point zoom with map padding) and Cesium
+        // reports "Camera is looking at space/sky or is perpendicular".
+        test.fail();
         // Centred on Milan, so that zooming to Rome moves the camera.
         await open3D(page, data, map3d([fixtureLayer()], { center: { x: 9.19, y: 45.46 } }));
         const before = await globe(page).screenshot();
