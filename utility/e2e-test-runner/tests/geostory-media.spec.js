@@ -60,6 +60,11 @@ async function addResource(page, { source, title }) {
     await selectResource(page, title);
 }
 
+/** Error notifications and alerts: the scenarios end with "no error is shown". */
+function errors(page) {
+    return page.locator('.notification-error, .alert-danger').filter({ visible: true });
+}
+
 describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
     test.beforeEach(async({ page }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
@@ -85,6 +90,7 @@ describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
             await selectResource(page, 'E2E image');
             await dialog.getByRole('button', { name: 'Apply' }).click();
             await expect(page.locator(`img[src="${imageUrl()}"]`).first()).toBeVisible();
+            await expect(errors(page)).toHaveCount(0);
         });
     });
 
@@ -109,6 +115,7 @@ describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
             await selectResource(page, 'E2E video');
             await dialog.getByRole('button', { name: 'Apply' }).click();
             await expect(page.locator('.ms-section .ms-media-video').first()).toBeVisible();
+            await expect(errors(page)).toHaveCount(0);
         });
     });
 
