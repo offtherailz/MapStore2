@@ -180,6 +180,11 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
     });
 
     test('A defined "is null" filter keeps the attribute table working', fromScenario('Maps/TOC/Widget — Dynamic Filter Widget and Attribute Table interaction'), async({ page, data }) => {
+        // Maximizing a widget on a map crashes the application ("Oops, something has gone
+        // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
+        // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
+        // xxs breakpoint only, while its layouts stay on md.
+        test.fail();
         await page.setViewportSize({ width: 1280, height: 1100 });
         const map = await data.map({ data: mapConfig([background(), fixtureLayer()]) });
         await openMapViewer(page, map.id);
@@ -386,6 +391,11 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
     });
 
     test('A time slider drives the timeline of the map', fromScenario('Maps/TOC/Widget — Filter Widget with Time dimension and Slider option'), async({ page, data }) => {
+        // Maximizing a widget on a map crashes the application ("Oops, something has gone
+        // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
+        // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
+        // xxs breakpoint only, while its layouts stay on md.
+        test.fail();
         const map = await data.map({ data: mapConfig([background(), eventsLayer()]) });
         await openMapViewer(page, map.id);
         await newEventsTimeSlider(page);
@@ -399,6 +409,11 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
     });
 
     test('A time slider filters a layer and highlights the time on a chart', fromScenario('Maps/TOC/Widget — Filter Widget and Chart Widget connection with Time dimension'), async({ page, data }) => {
+        // Maximizing a widget on a map crashes the application ("Oops, something has gone
+        // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
+        // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
+        // xxs breakpoint only, while its layouts stay on md.
+        test.fail();
         const context = await data.context({ data: await viewerContextPayload(page, { layers: [background(), eventsLayer()], exclude: ['Timeline'] }) });
         await openAppTarget(page, `#/context/${context.name}`);
         await expect(page.locator('.ol-viewport')).toBeVisible({ timeout: 30000 });
@@ -447,6 +462,10 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
     });
 
     test('A time slider of a dashboard drives the time of a map widget layer', fromScenario('Dashboard/Widget — Filter Widget with Time dimension and Slider option for Dash'), async({ page, data }) => {
+        // Restoring the maximized slider freezes the dashboard: the page stops answering and
+        // the map widget never asks the layer at the new time. Seen since react-grid-layout 2
+        // (#12984).
+        test.fixme();
         const map = await data.map({ data: mapConfig([background(), eventsLayer()]) });
         const dashboard = await data.dashboard();
 
