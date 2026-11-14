@@ -44,18 +44,35 @@ async function shareDialog(page, type) {
     return dialog;
 }
 
+/**
+ * Presses the copy button of the open tab and reads the clipboard back, as a user
+ * pasting the link somewhere else does.
+ */
+async function copyFrom(dialog, tab) {
+    const page = dialog.page();
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await dialog.getByRole('tabpanel', { name: tab, exact: true }).locator('button:has(.glyphicon-copy)').first().click();
+
+    return page.evaluate(() => navigator.clipboard.readText());
+}
+
 async function linkOf(dialog) {
     await dialog.getByRole('tab', { name: 'Link', exact: true }).click();
     const input = dialog.getByRole('tabpanel', { name: 'Link', exact: true }).getByRole('textbox');
     await expect(input).toHaveValue(/#\//);
+    const link = await input.inputValue();
+    expect(await copyFrom(dialog, 'Link'), 'copied link').toBe(link);
 
-    return input.inputValue();
+    return link;
 }
 
 async function embedOf(dialog) {
     await dialog.getByRole('tab', { name: 'Embed' }).click();
     const code = dialog.locator('pre').filter({ hasText: '<iframe' }).first();
     await expect(code).toBeVisible();
+    const copied = await copyFrom(dialog, 'Embed');
+    expect(copied, 'copied embed code').toMatch(/^<iframe/);
+    expect(await code.innerText()).toContain(copied.match(/src="([^"]+)"/)[1]);
 
     return code.innerText();
 }
@@ -66,17 +83,23 @@ for (const type of TYPES) {
             await login(page);
         });
 
-        test(`The direct link opens the ${type.label}`, fromScenario(`${type.feature} — ${type.names.link}`), async({ page, data }) => {
+        test(`The direct link opens the ${type.label}`, fromScenario(`${type.feature} — ${type.names.link}`), async({ page, browser, data }) => {
             const text = `E2E shared ${type.label}`;
             const resource = await type.create(data, text);
+            await data.publish(resource);
 
             await type.open(page, resource.id);
             const link = await linkOf(await shareDialog(page, type));
 
-            const shared = await page.context().newPage();
-            await shared.goto(link);
-            await expect(shared.getByText(text).first()).toBeVisible({ timeout: 30000 });
-            await shared.close();
+            // Whoever receives the link has no session: it is opened in a browser of its own.
+            const visitor = await browser.newContext();
+            try {
+                const shared = await visitor.newPage();
+                await shared.goto(link);
+                await expect(shared.getByText(text).first()).toBeVisible({ timeout: 30000 });
+            } finally {
+                await visitor.close();
+            }
         });
 
         test(`The embed code opens the ${type.label}`, fromScenario(`${type.feature} — ${type.names.embed}`), async({ page, data }) => {
