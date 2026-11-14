@@ -95,6 +95,7 @@ for (const type of TYPES) {
             await addPermissions(page, ['everyone']);
             await expect(permissionRow(page, 'everyone').locator('.Select')).toHaveClass(/is-disabled/);
             await permissionRow(page, 'everyone').locator('button:has(.glyphicon-trash)').click();
+            await expect(permissionRow(page, 'everyone')).toHaveCount(0);
             await addPermissions(page, [group.groupName]);
             await setPermission(page, group.groupName, 'Edit');
             await saveFromViewer(page);
