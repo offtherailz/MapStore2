@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import { config } from '../config.js';
 
 function normalizeBase(baseURL) {
@@ -54,4 +55,20 @@ async function moveAwayFromTooltips(page) {
     await page.locator('[role="tooltip"]').first().waitFor({ state: 'hidden' }).catch(() => {});
 }
 
-export { resolveAppUrl, openAppTarget, moveAwayFromTooltips };
+/**
+ * Opens a dropdown menu and waits for one of its entries. A menu opened while the page is
+ * still rendering closes again on its own, so the toggle is pressed until the entry stays.
+ *
+ * @param {import('@playwright/test').Locator} toggle button that opens the menu
+ * @param {import('@playwright/test').Locator} entry entry expected in the open menu
+ */
+async function openDropdown(toggle, entry) {
+    await expect(async() => {
+        if (!await entry.isVisible()) {
+            await toggle.click();
+        }
+        await expect(entry).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+}
+
+export { resolveAppUrl, openAppTarget, moveAwayFromTooltips, openDropdown };

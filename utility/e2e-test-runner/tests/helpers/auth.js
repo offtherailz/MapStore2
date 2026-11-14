@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { config } from '../config.js';
-import { openAppTarget } from './navigation.js';
+import { openAppTarget, openDropdown } from './navigation.js';
 
 /**
  * Logs in to MapStore2 with the given credentials.
@@ -11,8 +11,9 @@ import { openAppTarget } from './navigation.js';
  */
 async function login(page, username = config.adminUser, password = config.adminPassword) {
     await openAppTarget(page, '#/');
-    await page.locator('#mapstore-login-menu').click();
-    await page.getByRole('menuitem', { name: 'Login' }).click();
+    const loginEntry = page.getByRole('menuitem', { name: 'Login' });
+    await openDropdown(page.locator('#mapstore-login-menu'), loginEntry);
+    await loginEntry.click();
     await page.getByRole('textbox', { name: 'Username' }).click();
     await page.getByRole('textbox', { name: 'Username' }).fill(username);
     await page.getByRole('textbox', { name: 'Username' }).press('Tab');
@@ -31,8 +32,9 @@ async function login(page, username = config.adminUser, password = config.adminP
  * @param {import('@playwright/test').Page} page
  */
 async function logout(page) {
-    await page.locator('#mapstore-login-menu').click();
-    await page.locator('[role="menuitem"] .glyphicon-log-out').click();
+    const logoutEntry = page.locator('[role="menuitem"] .glyphicon-log-out');
+    await openDropdown(page.locator('#mapstore-login-menu'), logoutEntry);
+    await logoutEntry.click();
     await expect(page.locator('#mapstore-login-menu')).toBeVisible();
 }
 
