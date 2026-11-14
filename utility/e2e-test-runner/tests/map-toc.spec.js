@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import {
@@ -76,7 +76,7 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
     });
 
-    test('Attribute table lists the features of the fixture layer', async({ page, data }) => {
+    test('Attribute table lists the features of the fixture layer', fromScenario('Maps/TOC/Attribute_Table — View Attribute Table'), async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
 
         await openMapViewer(page, map.id);
@@ -128,7 +128,7 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
     });
 
-    test('A layer group can be created', async({ page, data }) => {
+    test('A layer group can be created', fromScenario('Maps/TOC — Create groups on TOC'), async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
         const groupName = 'E2E group';
 

@@ -210,7 +210,7 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
         });
     });
 
-    test('Table, counter and chart widgets are kept when the dashboard is reopened', async({ page, data }) => {
+    test('Table, counter and chart widgets are kept when the dashboard is reopened', fromScenario('Dashboard/Widget — Add a Chart Widget'), async({ page, data }) => {
         const dashboard = await data.dashboard();
         const titles = { table: 'E2E saved table', counter: 'E2E saved counter', chart: 'E2E saved chart' };
         const totalPopulation = '5935000';

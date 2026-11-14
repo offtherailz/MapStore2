@@ -48,7 +48,7 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
         await expectZoom(page, 10);
     });
 
-    test('A bounding box in the URL zooms the map to it', async({ page, data }) => {
+    test('A bounding box in the URL zooms the map to it', fromScenario('Maps — Map viewer query parameter for Cesium map'), async({ page, data }) => {
         const map = await linkedMap(data);
 
         // Around Rome: much smaller than the saved view.
@@ -91,7 +91,7 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
         await expectZoom(page, 8);
     });
 
-    test('Layers added from the URL are identified with a filter', fromScenario('Maps — Map viewer query parameter for Cesium map'), async({ page, data }) => {
+    test('Layers added from the URL are identified with a filter', fromScenario('Maps — Map viewer query parameter for Cesium map', 'Maps — Map viewer query parameter API'), async({ page, data }) => {
         const map = await linkedMap(data);
 
         await openLink(page, `#/viewer/${map.id}?addLayers=${FIXTURE_LAYER_NAME}&mapInfo=${FIXTURE_LAYER_NAME}&mapInfoFilter=name='Napoli'`);
@@ -100,7 +100,7 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
         await expect(page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE })).toBeVisible();
     });
 
-    test('A point in the URL opens the feature info there', fromScenario('Maps — Map viewer query parameter for Cesium map'), async({ page, data }) => {
+    test('A point in the URL opens the feature info there', fromScenario('Maps — Map viewer query parameter for Cesium map', 'Maps — Map viewer query parameter API'), async({ page, data }) => {
         const map = await data.map({ data: mapConfig([
             fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined }),
             fixtureLayer()

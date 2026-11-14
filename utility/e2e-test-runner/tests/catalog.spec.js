@@ -99,7 +99,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await login(page);
     });
 
-    test('A WFS layer is found and added to the map', async({ page, data }) => {
+    test('A WFS layer is found and added to the map', fromScenario('Maps/Options/Catalog — Catalog tool'), async({ page, data }) => {
         const catalog = await openCatalog(page, data);
 
         await selectService(page, catalog, SERVICES.wfs);

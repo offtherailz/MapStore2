@@ -123,7 +123,7 @@ describeIfFeature('cesium', 'Map in 3D', () => {
         await expect(collision).not.toBeChecked({ timeout: 3000 });
     });
 
-    test('3D measures are drawn and exported as GeoJSON', fromScenario('Maps/Options/Measure — Export 3D Measurement'), async({ page, data }) => {
+    test('3D measures are drawn and exported as GeoJSON', fromScenario('Maps/Options/Measure — Export 3D Measurement', 'Maps/Options/Measure — 3D Measurement tools (@GH-8488 @GH-10000)'), async({ page, data }) => {
         await open3D(page, data, map3d());
         await page.locator('button:has(.glyphicon-1-ruler)').first().click();
         const toolButton = (glyph) => page.locator(`button:has(.glyphicon-${glyph})`).first();

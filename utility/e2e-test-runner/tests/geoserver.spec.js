@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
@@ -12,7 +12,7 @@ const FIXTURE_LAYER = 'e2e_points';
 const FIXTURE_LAYER_ID = 'e2e:e2e_points';
 
 describeIfFeature('geoserverIntegration', 'GeoServer', () => {
-    test('Admin can add a layer from the local GeoServer catalog to a map', async({ page, api, data }) => {
+    test('Admin can add a layer from the local GeoServer catalog to a map', fromScenario('Maps/Options/Catalog — Catalog tool'), async({ page, api, data }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
 
         const mapName = data.name('geoserver-map');
