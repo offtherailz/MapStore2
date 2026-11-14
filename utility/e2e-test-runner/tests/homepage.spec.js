@@ -55,8 +55,11 @@ async function typeFilterDate(page, label, value) {
     // The filter panel can render again while it loads, dropping what was typed: the date
     // is typed again until the field keeps it.
     await expect(async() => {
-        await input.fill('');
-        await input.pressSequentially(value);
+        // The picker restores a date it already applied when the field is emptied, so what is
+        // there is selected and typed over.
+        await input.click();
+        await input.press('ControlOrMeta+a');
+        await input.pressSequentially(value, { delay: 20 });
         await input.press('Tab');
         await expect(input).toHaveValue(value, { timeout: 2000 });
     }).toPass({ timeout: 20000 });
