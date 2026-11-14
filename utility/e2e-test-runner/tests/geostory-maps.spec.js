@@ -312,5 +312,13 @@ describeIfFeature('geoserverIntegration', 'GeoStory map configuration', () => {
         await filtered;
         await expect.poll(() => mapPixels(page, CITY, 12), { timeout: 20000 }).toBe(0);
         await expect.poll(() => mapPixels(page, CAPITAL, 12)).toBeGreaterThan(20);
+
+        // A second entry adds its features to the ones already shown.
+        const both = page.waitForRequest((r) => /request=GetMap/i.test(r.url())
+            && /'capital'/.test(decodeURIComponent(r.url())) && /'city'/.test(decodeURIComponent(r.url())));
+        await tocNode(page, 'E2E cities').getByText('city', { exact: true }).click();
+        await both;
+        await expect.poll(() => mapPixels(page, CITY, 12), { timeout: 20000 }).toBeGreaterThan(20);
+        await expect.poll(() => mapPixels(page, CAPITAL, 12)).toBeGreaterThan(20);
     });
 });
