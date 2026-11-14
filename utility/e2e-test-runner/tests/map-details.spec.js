@@ -52,6 +52,8 @@ test.describe('Map details', () => {
         await saveFromViewer(page);
         await closePanel(page);
 
+        // Once written, the details get their own button in the side bar.
+        await expect(aboutButton(page)).toBeVisible();
         await aboutButton(page).click();
         await expect(page.getByText(text).first()).toBeVisible({ timeout: 15000 });
     });

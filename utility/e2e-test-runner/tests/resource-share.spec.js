@@ -133,6 +133,9 @@ for (const type of TYPES) {
             const [permalink] = await api.findResources('PERMALINK', link.split('/').pop());
             if (permalink) {
                 data.track({ id: permalink.id, name: permalink.name, category: 'PERMALINK' });
+                // It keeps the description typed in the dialog and is readable by everyone.
+                expect(permalink.description).toBe('Created by the E2E suite');
+                expect(await api.getPermissionGroups(permalink.id)).toContain('everyone');
             }
 
             const opened = await page.context().newPage();

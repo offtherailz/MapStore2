@@ -35,6 +35,11 @@ async function closeSettings(page) {
     await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
 }
 
+/** Error notifications and alerts: the scenarios end with "no error is shown". */
+function errors(page) {
+    return page.locator('.notification-error, .alert-danger').filter({ visible: true });
+}
+
 function nextGetMap(page, predicate = () => true) {
     return page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME)) && predicate(new URL(r.url())));
 }
@@ -53,6 +58,7 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
         const getMap = nextGetMap(page, (url) => url.searchParams.get('FORMAT') === 'image/jpeg');
         await pickOption(page, 'Format', 'image/jpeg');
         await getMap;
+        await expect(errors(page)).toHaveCount(0);
     });
 
     test('The tile size of a layer is used by its requests', fromScenario('Maps/TOC — Change Layer Tile Size'), async({ page, data }) => {
@@ -63,6 +69,7 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
         const getMap = nextGetMap(page, (url) => url.searchParams.get('WIDTH') === '512' && url.searchParams.get('HEIGHT') === '512');
         await pickOption(page, 'Tile size (WMS)', '512');
         await getMap;
+        await expect(errors(page)).toHaveCount(0);
     });
 
     test('Single tile asks the whole view in one request', fromScenario('Maps/TOC — Set Single Tile and Force proxy options'), async({ page, data }) => {

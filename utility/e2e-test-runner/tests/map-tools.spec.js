@@ -54,7 +54,7 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
         await expect(zoomSelect(page)).not.toHaveValue('5', { timeout: 15000 });
     });
 
-    test('Status bar reports the map projection', async({ page, data }) => {
+    test('Status bar reports the map projection', fromScenario('Maps/Footer — CRS selector'), async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
 
         await openMapViewer(page, map.id);
@@ -162,6 +162,12 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
             await page.getByRole('button', { name: /^(delete|yes)$/i }).last().click();
             await expect.poll(async() => (await api.findResources('MAP', map.name)).length, { timeout: 20000 })
                 .toBe(0);
+        });
+
+        // A prompt about unsaved changes would hold the viewer open.
+        await test.step('The viewer is left for the homepage', async() => {
+            await expect(page).toHaveURL(/#\/$/, { timeout: 20000 });
+            await expect(page.getByRole('button', { name: 'Add Resource' })).toBeVisible({ timeout: 20000 });
         });
     });
 

@@ -128,6 +128,7 @@ test.describe('Map permissions', () => {
         await login(page, viewer.name, password);
         await openMapViewer(page, map.id);
         // Save as stays: GeoStore lets any signed in reader copy the resource (canCopy).
+        await expect(page.locator(TOOLBAR.saveAs).first()).toBeVisible();
         await expect(page.locator(TOOLBAR.save)).toHaveCount(0);
         await expect(page.locator(TOOLBAR.remove)).toHaveCount(0);
 

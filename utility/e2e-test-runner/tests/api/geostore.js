@@ -270,6 +270,20 @@ async function createGeoStoreClient({ username, password, baseURL } = {}) {
         }), `set permissions of resource ${id}`);
     }
 
+    /**
+     * Names of the groups a resource is shared with.
+     *
+     * @param {number} id resource id
+     * @returns {Promise<string[]>}
+     */
+    async function getPermissionGroups(id) {
+        const body = await json(`resources/resource/${id}/permissions`);
+
+        return [body?.SecurityRuleList?.SecurityRule ?? []].flat()
+            .map((rule) => rule?.group?.groupName)
+            .filter(Boolean);
+    }
+
     // ── tags ─────────────────────────────────────────────────────────────────
 
     /**
@@ -414,6 +428,7 @@ async function createGeoStoreClient({ username, password, baseURL } = {}) {
         setAttribute,
         getGroupByName,
         setPermissions,
+        getPermissionGroups,
         createTag,
         findTags,
         deleteTag,

@@ -126,6 +126,9 @@ describeIfFeature('geoserverIntegration', 'Map sharing', () => {
         const [resource] = await api.findResources('PERMALINK', link.split('/').pop());
         if (resource) {
             data.track({ id: resource.id, name: resource.name, category: 'PERMALINK' });
+            // It keeps the description typed in the dialog and is readable by everyone.
+            expect(resource.description).toBe('Created by the E2E suite');
+            expect(await api.getPermissionGroups(resource.id)).toContain('everyone');
         }
 
         const opened = await page.context().newPage();
