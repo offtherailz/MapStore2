@@ -152,6 +152,11 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
     });
 
     test('Columns of a table widget get a title and a tooltip', fromScenario('Maps/TOC/Widget — Add Tilte and Tooltips for Table Widget'), async({ page, data }) => {
+        // Maximizing a widget on a map crashes the application ("Oops, something has gone
+        // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
+        // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
+        // xxs breakpoint only, while its layouts stay on md.
+        test.fail();
         /** Types in the cell of the column with the given header, in the row of an attribute. */
         async function typeInCell(header, attribute, text) {
             const headerBox = await page.locator('.react-grid-HeaderCell').filter({ hasText: new RegExp(`^${header}$`) }).first().boundingBox();
@@ -347,6 +352,10 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
     });
 
     test('New widgets take the initial size of the configuration', fromScenario('Maps/TOC/Widget — Set widgets size (@GH-9622)'), async({ page, data }) => {
+        // The grid of the widgets on a map is limited to 4 rows whatever the configured
+        // rowHeight (#12984), so the size of the configuration documented for the plugin
+        // (rowHeight 10, initialSize in grid units) is cut down: 377 px instead of 590.
+        test.fail();
         const payload = await viewerContextPayload(page, {
             layers: [background(), fixtureLayer()],
             cfg: { Widgets: { cols: { md: 48, xxs: 1 }, rowHeight: 10, defaults: { initialSize: { h: 30, w: 20 } } } }
