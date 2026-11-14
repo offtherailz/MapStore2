@@ -71,8 +71,8 @@ describeIfFeature('geoserverIntegration', 'Dashboard map widgets', () => {
         await mapCard(page).locator('.glyphicon-resize-full, .glyphicon-1-full-screen').first().click();
         const viewport = mapCard(page).locator('.ol-viewport');
         await expect(viewport).toBeVisible({ timeout: 30000 });
-        const box = await viewport.boundingBox();
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        // Rome is in the centre of the map: the click waits for the widget to stop growing.
+        await viewport.click();
         await expect(page.getByText('Roma').first()).toBeVisible({ timeout: 20000 });
     });
 
