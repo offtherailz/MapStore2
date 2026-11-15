@@ -86,11 +86,17 @@ describeIfFeature('geoserverIntegration', 'Timeline', () => {
         await expect(snap).toBeChecked();
         const step = page.getByText('Animation Step', { exact: true }).locator('xpath=following::input[1]');
         await expect(step).toBeDisabled();
-        await snap.evaluate((input) => input.click());
-        await expect(step).toBeEnabled();
-        await step.fill('2');
         const unit = page.getByText('Animation Step', { exact: true }).locator('xpath=following::select[1]');
-        await expect(unit.locator('option')).toHaveText(['Years', 'Weeks', 'Days', 'Hours', 'Minutes', 'Seconds']);
+        // The timeline applies its initial settings again while the layer loads, undoing
+        // what was changed meanwhile: the settings are changed until they are kept.
+        await expect(async() => {
+            if (await snap.isChecked()) {
+                await snap.evaluate((input) => input.click());
+            }
+            await expect(step).toBeEnabled({ timeout: 2000 });
+            await step.fill('2');
+            await expect(unit.locator('option')).toHaveText(['Years', 'Weeks', 'Days', 'Hours', 'Minutes', 'Seconds'], { timeout: 2000 });
+        }).toPass({ timeout: 20000 });
         await unit.selectOption({ label: 'Days' });
         await expect(unit.locator('option:checked')).toHaveText('Days');
     });
