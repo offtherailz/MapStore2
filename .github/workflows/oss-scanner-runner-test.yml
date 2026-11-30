@@ -1,0 +1,35 @@
+name: OSS Scanner build on a GitHub runner
+# Builds the project with Anthropic's tools/check on the runner type their enrolment check uses,
+# three times in parallel, to see whether the build stalls there.
+on:
+  push:
+    branches:
+      - oss-scanner-runner-test
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        attempt: [1, 2, 3]
+    steps:
+      - name: Free disk and show the runner size
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          nproc; free -g; df -h /
+      - name: Get the scanner tools and describe the project
+        run: |
+          git clone -q --depth 1 https://github.com/anthropics/oss-scanner "$RUNNER_TEMP/oss-scanner"
+          mkdir -p "$RUNNER_TEMP/check/mapstore2"
+          cat > "$RUNNER_TEMP/check/mapstore2/project.yaml" <<'YAML'
+          repo: https://github.com/geosolutions-it/MapStore2#master
+          primary_contact: infosec@geosolutionsgroup.com
+          dockerfile: .oss-scanner/Dockerfile
+          threat_model: .oss-scanner/threat_model.md
+          YAML
+          python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-yaml; }
+      - name: Build with tools/check
+        run: |
+          cd "$RUNNER_TEMP/oss-scanner"
+          python3 tools/check --no-shell "$RUNNER_TEMP/check/mapstore2" < /dev/null
