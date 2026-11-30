@@ -6,7 +6,7 @@ MapStore can use 3 types of database:
 - [PostgreSQL](https://www.postgresql.org/)
 - [Oracle](https://www.oracle.com/database)
 
-MapStore uses an H2 in-memory DB as the default DBMS to persist the data. This configuration is useful for development and test purposes, or to evaluate the project but it is obviously NOT RECOMMENDED for production usage; moreover the H2 DB cannot be used for the [integration with GeoServer](integrations/users/geoserver.md#geoserver-integrations).
+MapStore uses an H2 in-memory DB as the default DBMS to persist the data. This configuration is useful for development and test purposes, or to evaluate the project but it is obviously NOT RECOMMENDED for production usage; moreover the H2 DB cannot be used for the [integration with GeoServer](integrations/geoserver.md#mapstoregeoserver-users-integration).
 
 In the following guide you will learn how to configure MapStore to use an external database.
 
@@ -48,7 +48,7 @@ geostoreEntityManagerFactory.jpaPropertyMap[hibernate.hbm2ddl.auto]=validate
 > - `create`: creates the schema, destroying previous data.
 > - `create-drop`: drop the schema when the SessionFactory is closed explicitly, typically when the > application is stopped.
 
-In this case it is necessary to manually create the required tables using the scripts available [here](https://github.com/geosolutions-it/MapStore2/tree/master/backend/geostore/doc) for the needed DBMS.
+In this case it is necessary to manually create the required tables using the [SQL scripts](#sql-scripts) for the needed DBMS.
 
 The `update` mode is the recommended approach for most installations: it automatically applies schema changes on startup whenever a new GeoStore version introduces new tables or columns, avoiding the need to run migration scripts manually. It is particularly useful when following the standard MapStore upgrade path.
 
@@ -56,6 +56,84 @@ The `update` mode is the recommended approach for most installations: it automat
     The `update` mode should always be validated in a staging or QA environment **before** applying it to production. It does not roll back failed changes, and some structural migrations (e.g. primary key restructuring) cannot be handled automatically and will still require manual SQL scripts — check the [migration guide](mapstore-migration-guide.md) for version-specific notes. A database backup before every upgrade is strongly recommended regardless of the mode used.
 
 If you need strict control over schema changes (e.g. the database user has no DDL permissions), use `validate` mode and apply SQL migration scripts manually as described in the [migration guide](mapstore-migration-guide.md).
+
+## SQL scripts
+
+The SQL scripts of the MapStore database are in the [`backend/geostore/doc/sql`](https://github.com/geosolutions-it/MapStore2/tree/master/backend/geostore/doc/sql) folder of the repository:
+
+| Script | Purpose |
+|---|---|
+| `001_setup_db.sql` | PostgreSQL: creates the `geostore` user and schema (and the `geostore_test` ones, used only by GeoStore's tests) |
+| `002_create_schema_postgres.sql` | PostgreSQL: creates the tables, indexes and sequence in the `geostore` schema |
+| `002_create_schema_oracle.sql` | Oracle: creates the tables, indexes and sequence |
+| `migration/<dbms>/<dbms>-migration-from-v<A>-to-v<B>.sql` | Updates an existing database from one GeoStore version to the next, for `h2`, `oracle` and `postgresql` |
+
+The `002_create_schema_*` scripts are needed only when the schema is not created by MapStore itself (`validate` mode, see [Database creation Mode](#database-creation-mode)).
+
+The migration scripts are named after GeoStore versions, not MapStore ones: the [migration guide](mapstore-migration-guide.md) tells which script to apply when upgrading MapStore from one version to another. When you skip several versions, apply all the scripts in between, in order, and always back up the database first.
+
+!!! note
+    `001_setup_db.sql` also grants access to the PostGIS tables `public.spatial_ref_sys` and `public.geometry_columns`. PostGIS is not required by MapStore: if it is not installed those `GRANT` statements fail, and you can skip them (see the excerpt in [Database Creation and Setup](#database-creation-and-setup)).
+
+## Initial content of the database
+
+When MapStore starts on an empty database it fills it with the initial content. This is done by the `geostoreInitializer` bean, configured in `WEB-INF/classes/applicationContext.xml`, which reads XML files:
+
+| Content | Property | Default file | Loaded when |
+|---|---|---|---|
+| Categories | `geostoreInitializer.categoryListInitFile` | `classpath:sample_categories.xml` | the database has no categories |
+| Groups | `geostoreInitializer.userGroupListInitFile` | `classpath:sample_groups.xml` | the database has no groups |
+| Users | `geostoreInitializer.userListInitFile` | none | the database has no users |
+
+The categories are the types of resources MapStore can store: `MAP`, `THUMBNAIL`, `DETAILS`, `DASHBOARD`, `GEOSTORY`, `CONTEXT`, `TEMPLATE`, `USERSESSION`, `PERMALINK`. The reserved group `everyone` and the reserved user `guest` are always created. The `admin` account is created from the `INITIAL_ADMIN_PASSWORD` environment variable, at every start-up if it is missing: see [Initial Administrator Password](initial-admin-password.md#initial-administrator-password).
+
+!!! note
+    The default `sample_groups.xml` also creates a group named `testGroup1`. You can delete it from the [group manager](../user-guide/managing-groups.md) if you don't need it. <!-- TODO(review): drop this note if the file is changed or removed -->
+
+To use your own files, set the properties in an override file, e.g. `geostore-datasource-ovr.properties` in the [data directory](externalized-configuration.md#database-connection):
+
+```properties
+geostoreInitializer.categoryListInitFile=file:///etc/mapstore/datadir/init/categories.xml
+geostoreInitializer.userGroupListInitFile=file:///etc/mapstore/datadir/init/groups.xml
+geostoreInitializer.userListInitFile=file:///etc/mapstore/datadir/init/users.xml
+```
+
+The value is either `classpath:<file>.xml`, for a file in `WEB-INF/classes`, or `file://` followed by an absolute path.
+
+!!! warning
+    A custom categories file replaces the default one: it must list all the categories above, or the corresponding MapStore functionalities (maps, dashboards, stories, contexts, ...) will not work.
+
+The files are read only on an empty database: on an existing one, new categories must be added with SQL or with the [REST API](geostore-rest-api.md#categories), as described in the [migration guide](mapstore-migration-guide.md) when a new version introduces one.
+
+### Format of the files
+
+Categories:
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<CategoryList>
+    <Category>
+        <name>MAP</name>
+    </Category>
+    <Category>
+        <name>DASHBOARD</name>
+    </Category>
+</CategoryList>
+```
+
+Groups:
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<UserGroupList>
+    <UserGroup>
+        <groupName>editors</groupName>
+        <description>Users who can edit the shared maps</description>
+    </UserGroup>
+</UserGroupList>
+```
+
+Users: see [Initializing users from a file](initial-admin-password.md#initializing-users-from-a-file).
 
 ## H2
 
@@ -148,6 +226,15 @@ Create a database geostore, a schema called GEOSTORE and a user `geostore` that 
 
 Use [this SQL script](https://github.com/geosolutions-it/MapStore2/blob/master/backend/geostore/doc/sql/002_create_schema_oracle.sql) to create the DB schema.
 
+### JDBC driver
+
+`mapstore.war` includes the JDBC drivers of H2 and PostgreSQL only. To use Oracle, download the Oracle JDBC driver matching your Java version (e.g. `ojdbc11.jar`, also available on Maven Central as `com.oracle.database.jdbc:ojdbc11`) and copy it to `WEB-INF/lib` of the MapStore web application or to Tomcat's `lib` folder.
+
+!!! note
+    A driver copied in `WEB-INF/lib` is removed when `mapstore.war` is redeployed. Tomcat's `lib` folder keeps it across updates.
+
+<!-- TODO(review): minimum Oracle version supported by Hibernate 7 and the ojdbc artifact to recommend; not tested against an Oracle database. -->
+
 ### Connection to the Database
 
 To configure MapStore to connect to the new created database you have to edit your override file like reported below:
@@ -155,7 +242,7 @@ To configure MapStore to connect to the new created database you have to edit yo
 ```properties
 # Setup driver and dialect for Oracle Database
 geostoreDataSource.driverClassName=oracle.jdbc.OracleDriver
-geostoreVendorAdapter.databasePlatform=org.hibernate.dialect.Oracle10gDialect
+geostoreVendorAdapter.databasePlatform=org.hibernate.dialect.OracleDialect
 
 # Connection parameters
 geostoreDataSource.url=jdbc:oracle:thin:@localhost:1521/ORCL
@@ -170,3 +257,102 @@ geostoreEntityManagerFactory.jpaPropertyMap[hibernate.hbm2ddl.auto]=
 geostoreVendorAdapter.generateDdl=true
 geostoreVendorAdapter.showSql=false
 ```
+
+## Connection through JNDI
+
+Instead of letting MapStore create its own connection pool, you can use a JNDI `DataSource` provided by the servlet container. The example below uses Tomcat and PostgreSQL.
+
+### Container resource
+
+Copy the JDBC driver (e.g. `postgresql-<version>.jar`) to Tomcat's `lib` folder: the pool is created by the container, so the driver bundled in `mapstore.war` (`WEB-INF/lib`) is not visible to it.
+
+Define the resource in Tomcat's `conf/context.xml` (or in the context file of the application, e.g. `conf/Catalina/localhost/mapstore.xml`):
+
+```xml
+<Resource
+   name="jdbc/geostore" auth="Container" type="javax.sql.DataSource"
+   driverClassName="org.postgresql.Driver"
+   url="jdbc:postgresql://localhost:5432/geostore"
+   username="geostore"
+   password="geostore"
+   maxTotal="15"
+   maxIdle="10"
+   minIdle="0"
+   maxWaitMillis="1000"
+   validationQuery="select 1"
+   testWhileIdle="true"
+   timeBetweenEvictionRunsMillis="300000"
+   minEvictableIdleTimeMillis="600000"
+   numTestsPerEvictionRun="15"
+/>
+```
+
+<!-- TODO(review): check the attribute names against the JNDI DataSource how-to of the Tomcat version shipped with MapStore (11). -->
+
+### Replace the MapStore data source
+
+The data source of MapStore is the Spring bean `geostoreDataSource`, defined in `backend/geostore/src/core/persistence/src/main/resources/applicationContext-geostoreDatasource.xml`. To replace it with the JNDI resource:
+
+<!-- TODO(review): steps 1-4 not tested on a running Tomcat. -->
+
+1. Create the file `WEB-INF/classes/applicationContext-jndi.xml` with this content:
+
+    ```xml
+    <beans xmlns="http://www.springframework.org/schema/beans"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans.xsd">
+        <bean id="geostoreDataSource" class="org.springframework.jndi.JndiObjectFactoryBean">
+            <property name="jndiName" value="java:comp/env/jdbc/geostore"/>
+        </bean>
+    </beans>
+    ```
+
+2. Add it as the **last** entry of `contextConfigLocation` in `WEB-INF/web.xml`, so that it overrides the default definition:
+
+    ```xml
+    <param-value>
+        classpath*:applicationContext.xml
+        classpath*:applicationContext-print.xml
+        classpath:applicationContext-jndi.xml
+    </param-value>
+    ```
+
+3. Remove every `geostoreDataSource.*` property (`url`, `driverClassName`, `username`, `password`, ...) from the override files: the JNDI bean does not have them. <!-- TODO(review): check whether a leftover property stops MapStore at start-up or is ignored. --> This includes the `geostoreDataSource.url` line of `WEB-INF/classes/geostore-datasource-ovr.properties` shipped in `mapstore.war`, and the `geostore-datasource-ovr.properties` of the [data directory](externalized-configuration.md#database-connection), if any.
+
+4. Keep the Hibernate settings in the override file of the data directory, e.g. for PostgreSQL:
+
+    ```properties
+    geostoreVendorAdapter.databasePlatform=org.hibernate.dialect.PostgreSQLDialect
+    geostoreEntityManagerFactory.jpaPropertyMap[hibernate.default_schema]=geostore
+    geostoreEntityManagerFactory.jpaPropertyMap[hibernate.hbm2ddl.auto]=update
+    ```
+
+    Without `geostoreVendorAdapter.databasePlatform` the default dialect (`H2Dialect`) is used.
+
+!!! warning
+    Steps 1–3 change files inside the web application, which are replaced when `mapstore.war` is redeployed. Keep a copy of them, or apply the changes to your [MapStore project](project-creation-script.md) so that they are part of your build.
+
+!!! note
+    The same JNDI resource can be used by GeoServer when you [integrate GeoServer with the MapStore users database](integrations/geoserver.md#mapstoregeoserver-users-integration).
+
+## Database schema
+
+The tables of the MapStore database (schema `geostore` in PostgreSQL), as created by the [SQL scripts](#sql-scripts):
+
+| Table | Content |
+|---|---|
+| `gs_category` | Categories of resources (`MAP`, `DASHBOARD`, ...) |
+| `gs_resource` | Resources: name, description, category, creation/update dates, creator, editor, `advertised` flag |
+| `gs_stored_data` | Data (configuration) of each resource, referenced by `gs_resource.stored_data_id` |
+| `gs_attribute` | Attributes of the resources (text, number or date) |
+| `gs_security` | Permissions (`canRead`, `canWrite`) of a user or group on a resource |
+| `gs_ip_range`, `gs_security_ip_range` | IP ranges and the permissions they apply to |
+| `gs_tag`, `gs_resource_tags` | Tags and their assignment to resources |
+| `gs_user` | Users: name, encoded password, role, `enabled` flag |
+| `gs_user_attribute` | Attributes of the users |
+| `gs_usergroup` | Groups |
+| `gs_user_group_attribute` | Attributes of the groups |
+| `gs_usergroup_members` | Members of the groups |
+| `gs_user_favorites` | Favorite resources of each user |
+
+Identifiers are generated with the sequence `hibernate_sequence`.

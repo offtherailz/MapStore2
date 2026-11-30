@@ -131,7 +131,7 @@ ldap.convertToUpperCase=true
 
 In the `ldap.properties` you can setup how to assign roles to various users and groups.
 MapStore has only two roles: `USER` and `ADMIN`. The default `geostore-spring-security-ldap.xml`, included in MapStore using the `ldap` profile, will look for the `ROLE_ADMIN` in the LDAP sub-tree filtered by the `ldap.roleFilter` property.
-If the user belongs to this group, it is assigned the ADMIN role, otherwise the USER role.
+If the user belongs to this group, it is assigned the ADMIN role; otherwise new users get the USER role (see [How roles are assigned](#how-roles-are-assigned)).
 
 From the `geostore-spring-security-ldap.xml` you can customize the role assignment by editing some special `ldap.properties` file.
 
@@ -276,6 +276,133 @@ logger.trg1.level=INFO
 
 LDAP and Active Directory provide a lot of use cases that may not be covered by the default configuration. In this case, in a MapStore custom project, you can customize the LDAP configuration in the `geostore-spring-security.xml` file, introducing custom beans and properties.
 
-More information about the MapStore backend storage and security service, GeoStore, is available [here](https://github.com/geosolutions-it/MapStore2/tree/master/backend/geostore).
+### Search filters and search bases
 
-In particular, more information about LDAP usage with GeoStore is in the following [Wiki page](https://github.com/geosolutions-it/geostore/wiki/LDAP-Authentication).
+In the filters of `ldap.properties`:
+
+* `ldap.userFilter`: `{0}` is the user name typed in the login form;
+* `ldap.groupFilter` and `ldap.roleFilter`: `{0}` is the full DN of the user, `{1}` is the user name (e.g. `(memberUid={1})` for `posixGroup` entries);
+* `ldap.nestedGroupFilter`: `{0}` is the full DN of the group, `{1}` its name.
+
+`ldap.groupBase` and `ldap.roleBase` can list more than one search base, separated by semicolons:
+
+```properties
+ldap.groupBase=ou=groups;ou=othergroups
+ldap.roleBase=ou=roles;ou=otherroles
+```
+
+The name of groups and roles is read from their `cn` attribute. To use another attribute, add the `groupRoleAttribute` property to the `GeoStoreLdapAuthoritiesPopulator` bean in `geostore-spring-security.xml`:
+
+```xml
+<property name="groupRoleAttribute" value="ou" />
+```
+
+### How roles are assigned
+
+When a user logs in (synchronized mode), the roles found in `ldap.roleBase` are read, with `ldap.rolePrefix` added and the mappings applied (by default `ldap.adminRole` is mapped to `ROLE_ADMIN`):
+
+* `ROLE_ADMIN` gives the `ADMIN` role;
+* `ROLE_USER` gives the `USER` role;
+* other values starting with `ROLE_` are ignored;
+* values that do not start with `ROLE_` are handled as **groups**: they are created in the database and assigned to the user, like the groups found in `ldap.groupBase`.
+
+New users get `USER` if no role applies.
+
+### Mapping roles and groups
+
+To map LDAP roles or groups to other names, set `roleMapper` and `groupMapper` on the `GeoStoreLdapAuthoritiesPopulator` bean. `SimpleGrantedAuthoritiesMapper` maps the names (after the prefix and the upper case conversion) and keeps the unmapped ones, unless `dropUnmapped` is `true`. For example, to make two Active Directory groups administrators:
+
+```xml
+<property name="roleMapper">
+    <bean class="it.geosolutions.geostore.core.security.SimpleGrantedAuthoritiesMapper">
+        <constructor-arg>
+            <map>
+                <entry key="ROLE_ADMINISTRATORS" value="ROLE_ADMIN"/>
+                <entry key="ROLE_DOMAIN ADMINS" value="ROLE_ADMIN"/>
+            </map>
+        </constructor-arg>
+    </bean>
+</property>
+```
+
+!!! note
+    The `authoritiesMapper` property, used by the default `geostore-spring-security-ldap.xml` for `ldap.adminRole`, is deprecated: it applies the same mapping to roles and to groups, and logs an error at start-up. Prefer `roleMapper` in custom configurations.
+
+### Copying LDAP attributes to the user
+
+LDAP attributes can be copied to the attributes of the MapStore user when the user is created at the first login (they are not updated at the next logins). Add to the `geostoreLdapProvider` bean a `userDetailsContextMapper`, which reads the LDAP attributes, and a `userMapper`, which sets the user attributes with [SpEL](https://docs.spring.io/spring-framework/reference/core/expressions.html) expressions:
+
+```xml
+<bean id="geostoreLdapProvider"
+      class="it.geosolutions.geostore.services.rest.security.UserLdapAuthenticationProvider">
+    <!-- constructor-arg elements as in the default file -->
+    <property name="userDetailsContextMapper">
+        <bean class="it.geosolutions.geostore.core.security.ldap.CustomAttributesLdapUserDetailsMapper">
+            <constructor-arg>
+                <map>
+                    <!-- name used below : LDAP attribute -->
+                    <entry key="FullName" value="cn"/>
+                    <entry key="Email" value="mail"/>
+                </map>
+            </constructor-arg>
+        </bean>
+    </property>
+    <property name="userMapper">
+        <bean class="it.geosolutions.geostore.core.security.UserDetailsExpressionUserMapper">
+            <constructor-arg>
+                <map>
+                    <!-- MapStore user attribute : expression -->
+                    <entry key="fullname" value="FullName"/>
+                    <entry key="email" value="Email"/>
+                </map>
+            </constructor-arg>
+        </bean>
+    </property>
+</bean>
+```
+
+!!! warning
+    Do not map the `UUID` attribute (for example to a random value): it is accepted as a non-expiring token by the [REST API](../../geostore-rest-api.md#user-attribute-token).
+
+<!-- TODO(review): check which attribute names (fullname/email) the MapStore UI displays, and that the userMapper
+     replaces (setAttribute) the attributes list of the new user. -->
+
+### Case of user names
+
+By default, user names that differ only in case are different users. To handle them as the same user, set in `ldap.properties`:
+
+```properties
+geostoreLdapProvider.ignoreUsernameCase=true
+```
+
+User names are then stored in upper case, and existing users with a different case are renamed at their next login.
+
+### Users of the database
+
+The `ldap` profile checks the credentials against the MapStore database first, then against LDAP. Users created in the database (for example the `admin` created from [`INITIAL_ADMIN_PASSWORD`](../../initial-admin-password.md)) can still log in; users copied from LDAP have no password in the database, so they are always checked against LDAP.
+
+To use LDAP only, remove `geoStoreUserServiceAuthenticationProvider` from the `authentication-manager` of `geostore-spring-security.xml`.
+
+At start-up, the `ldapInitializer` bean copies to the database the groups found in `ldap.groupBase` with `objectClass=group` (Active Directory groups), so that they can be used in permissions before their members log in. <!-- TODO(review): the filter (objectClass=group) is hard-coded in GeoStoreLdapAuthoritiesPopulator; OpenLDAP groupOfNames are not found. -->
+
+### Active Directory
+
+Active Directory does not allow anonymous searches, so `ldap.userDn` and `ldap.password` are required. Typical values:
+
+```properties
+ldap.root=dc=domain,dc=company,dc=local
+ldap.userDn=CN=mapstore-reader,CN=Users,DC=domain,DC=company,DC=local
+ldap.password=<password>
+ldap.userBase=cn=Users
+ldap.userFilter=(sAMAccountName={0})
+ldap.groupBase=CN=Builtin;OU=Groups
+ldap.roleBase=CN=Builtin
+ldap.groupFilter=(member={0})
+ldap.roleFilter=(member={0})
+```
+
+Use an account that can only read the directory. To map more than one Active Directory group to the `ADMIN` role, use a `roleMapper` (see [Mapping roles and groups](#mapping-roles-and-groups)).
+
+<!-- TODO(review): the wiki used userDn "Administrator@domain..." (UPN form): both UPN and DN bind names work on AD,
+     but recommend a dedicated read-only account rather than Administrator. ldap.userDn/ldap.password come from
+     product/config/ldap/geostore-spring-security-ldap.xml lines 68-72. -->

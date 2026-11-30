@@ -25,4 +25,4 @@ The *Manager* page opens on **IP Ranges** tab, allowing the admin user to:
 * **Remove** a tag through the <img src="../img/button/delete2.jpg" class="ms-docbutton"/> button next to each tag in the list.
 
 !!! Warning
-    When both *Groups* and *IP Range* permission rules are defined for a MapStore resource, **the group rules have priority**. For example, if a user belongs to a group with *Edit* permissions on a resource but is also within an IP range that has only *View* permissions, the user will still have *Edit* rights for that resource.
+    When both *Groups* and *IP Range* permission rules are defined for a MapStore resource, **the permissions add up**: the user gets the highest permission granted by any of them. For example, if a user belongs to a group with *Edit* permissions on a resource but is also within an IP range that has only *View* permissions, the user will still have *Edit* rights for that resource; if the group grants only *View* and the IP range *Edit*, the user has *Edit* rights as well.

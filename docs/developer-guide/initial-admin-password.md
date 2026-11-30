@@ -87,6 +87,28 @@ If you need a custom set of users at first start, you can still provide an XML f
 geostoreInitializer.userListInitFile=file:///path/to/your/users.xml
 ```
 
+The file lists the users with their clear-text password, which is encoded before being stored, and their role (`ADMIN` or `USER`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<InitUserList>
+    <User>
+        <name>alice</name>
+        <newPassword>a-strong-password</newPassword>
+        <role>ADMIN</role>
+    </User>
+    <User>
+        <name>bob</name>
+        <newPassword>another-strong-password</newPassword>
+        <role>USER</role>
+    </User>
+</InitUserList>
+```
+
+The file is read only when the database contains no users, i.e. at the first start-up. The `admin` account is handled afterwards as described in [How the `admin` account is handled at start-up](#how-the-admin-account-is-handled-at-start-up): if the file defines an `admin` user, that account is kept as it is.
+
+<!-- TODO(review): group membership in the users file (<groups><group>...) not verified, so not documented. -->
+
 Entries that use a former default password are skipped and logged, so the file cannot re-introduce `admin`/`admin` or `user`/`user`.
 
 !!! warning

@@ -6,7 +6,7 @@ To create the final war, you have several options:
 
  `./build.sh [version_identifier] [profiles]`
 
- Where `version_identifier` is an optional identifier of the generated war that will be shown in the settings panel of the application and profiles is an optional list of comma delimited building profiles (e.g. `printing`, `ldap`, `binary`)
+ Where `version_identifier` is an optional identifier of the generated war that will be shown in the settings panel of the application and profiles is an optional list of comma delimited building profiles (e.g. `printing`, `ldap`, `binary`, `auditing`)
 
 * separated builds (skipping all the tests and checks, mainly for development purposes):
 
@@ -19,6 +19,25 @@ mvn clean install -Dmapstore2.version=[version_identifier] [profiles]
 ```
 
 In this case we have 2 separated commands that can be run separately, for instance if you are working on back-end only, so you don't need to re-compile the front-end part every time.
+
+## Building the backend modules
+
+The Java backend is in the `backend` folder and is built by the Maven command above. It includes [GeoStore](infrastructure-and-general-architecture.md#backend) (`backend/geostore`) and the HTTP proxy (`backend/proxy`), which are built, versioned and released with MapStore. See [Folders structure](project-structure.md#backend-modules) for the list of modules.
+
+To build only some backend modules, run Maven on their `pom.xml` from the root of the repository, e.g.:
+
+```bash
+# the whole backend
+mvn clean install -f backend/pom.xml
+
+# GeoStore only
+mvn clean install -f backend/geostore/pom.xml
+```
+
+The GeoStore modules run the PMD and SpotBugs checks during the build, with the rules in `backend/geostore/qa`. To skip them, add `-Dqa=false`.
+
+!!! note
+    The GeoStore web application (`backend/geostore/src/web/app`) still has the `postgres`, `oracle` and `h2_disk` profiles of the standalone GeoStore. They have no effect on the database configuration of `mapstore.war`, which is set at runtime as described in [Database Setup](database-setup.md).
 
 ## Building the documentation
 
@@ -109,3 +128,15 @@ To build your own version of MapStore with the this module, you can use the **pr
 ```
 
 For more information or troubleshooting about the printing module you can see the [dedicated section](printing-module.md#printing-module)
+
+## Including the auditing module in your build
+
+The [GeoStore auditing module](geostore-auditing.md), which writes the requests to the GeoStore REST API to audit files, is not included in official builds by default.
+
+To include it, use the **auditing** profile:
+
+```sh
+./build.sh [version_identifier] auditing
+```
+
+Then enable and configure it as described in the [dedicated page](geostore-auditing.md#configuration).

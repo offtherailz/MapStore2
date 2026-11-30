@@ -126,6 +126,30 @@ geostoreVendorAdapter.showSql=false
 
 **NOTE: this file simply overrides the values in `geostore-datasource-ovr.properties` in the web-application, it will not replace it** usually it is configured by default to use h2 database, so configuring the database (h2, postgreSQL or oracle) will override all the properties. Anyway if you changed this file in your project, you may need to override more variables to make it work
 
+### Override files
+
+The database connection and other backend settings are properties of Spring beans (e.g. `geostoreDataSource.url` sets the `url` property of the `geostoreDataSource` bean). They can be set in *override files*, Java properties files in the `beanName.property=value` format read by Spring's [`PropertyOverrideConfigurer`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/beans/factory/config/PropertyOverrideConfigurer.html).
+
+MapStore reads these override files, in this order; when the same property is set in more than one file, the last one wins:
+
+1. `WEB-INF/classes/geostore-datasource-ovr.properties`, inside the web application (default database configuration);
+2. the file set with the `geostore-ovr` JVM system property, if any (e.g. `-Dgeostore-ovr=file:///etc/mapstore/geostore-ovr.properties`, see [Database Setup](database-setup.md#externalize-properties-files));
+3. `WEB-INF/classes/mapstore-ovr.properties`, if present in the web application (e.g. added by a custom project);
+4. `geostore-datasource-ovr.properties` in the data directory;
+5. `mapstore-ovr.properties` in the data directory.
+
+The web application also contains `WEB-INF/classes/geostore-ovr.properties`, read together with the first two files, where all the settings are commented out: it lists some optional settings of the REST services (e.g. `restSessionService.sessionTimeout`), which you can set in the data directory files instead.
+
+Missing files are skipped. Of the numbered files, only the first one is shipped with `mapstore.war`. The files in the data directory can contain any bean property, not only the database ones: `geostore-datasource-ovr.properties` is meant for the database connection, `mapstore-ovr.properties` for the other settings.
+
+!!! note
+    The `geostore-ovr` path must start with `file:`, otherwise the file is searched in the classpath of the application. Prefer the data directory: the `geostore-ovr` property is kept for compatibility with existing installations.
+
+!!! note
+    Unknown bean names in the data directory files are ignored, while in the `geostore-ovr` file they stop MapStore at start-up. <!-- TODO(review): verify; ignoreInvalidKeys=true only on MapStore's configurer -->
+
+<!-- TODO(review): confirm the order with a quick test (same key in -Dgeostore-ovr and in the data directory). -->
+
 ## Overriding front-end configuration
 
 Externalizing the whole `localConfig.json` file allows to keep your configurations during the various updates. Anyway keeping this long file in sync can become hard.

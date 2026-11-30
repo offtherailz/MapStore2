@@ -17,11 +17,13 @@ This is the overall framework folder structure:
     +-- docma-config.json
     +-- testConfig.json
     +-- ...
-+-- java        (java backend modules)
++-- backend     (java backend modules)
     +-- pom.xml
-    +-- services
-    +-- web
-    +-- printing
+    +-- geostore  (GeoStore: storage of resources, users, groups and permissions)
+    +-- proxy     (HTTP proxy)
+    +-- services  (MapStore backend services)
+    +-- web       (MapStore backend web application)
+    +-- printing  (printing module bundle, built only with -Dprintingbundle)
 +-- translations (i18n localization files)
     |  +-- data.en-US.json
 +-- utility (general utility scripts and functions)
@@ -50,3 +52,28 @@ This is the overall framework folder structure:
             +...
 
 ```
+
+## Backend modules
+
+The backend is a Maven multi-module project, built from the root `pom.xml` (see [Building and deploying](building-and-deploying.md)).
+
+| Folder | Artifact | Content |
+|---|---|---|
+| `backend/geostore/src/core/model` | `geostore-model` | Entities (resources, categories, users, groups, permissions, ...) |
+| `backend/geostore/src/core/persistence` | `geostore-persistence` | Data access (JPA/Hibernate), data source configuration |
+| `backend/geostore/src/core/security` | `geostore-security` | Password encoding, LDAP and user/authority mapping utilities |
+| `backend/geostore/src/core/services-api` | `geostore-services-api` | Service interfaces |
+| `backend/geostore/src/core/services-impl` | `geostore-services-impl` | Service implementations |
+| `backend/geostore/src/modules/rest/api` | `geostore-rest-api` | REST API interfaces (see [GeoStore REST API](geostore-rest-api.md)) |
+| `backend/geostore/src/modules/rest/impl` | `geostore-rest-impl` | REST services and authentication |
+| `backend/geostore/src/modules/rest/extjs` | `geostore-rest-extjs` | Search services used by the MapStore client (`/extjs`) |
+| `backend/geostore/src/modules/rest/auditing` | `geostore-rest-auditing` | Optional auditing of the REST requests |
+| `backend/geostore/src/modules/rest/test` | `geostore-rest-test` | REST integration tests |
+| `backend/geostore/src/web/app` | `geostore-webapp` | GeoStore web application (WAR) |
+| `backend/proxy` | `http_proxy` | HTTP proxy web application (WAR) |
+| `backend/services` | `mapstore-services` | MapStore backend services (configuration, extensions, ...) |
+| `backend/web` | `mapstore-webapp` | MapStore backend WAR: includes `geostore-webapp` and `http_proxy` as overlays |
+| `backend/printing` | `mapstore-print` | Printing extension bundle (`printingbundle` profile) |
+| `product` | `mapstore-product` | The final `mapstore.war`, made of `mapstore-webapp` and the front-end |
+
+<!-- TODO(review): the one-line descriptions of core/security and services were inferred from package names; check them. -->

@@ -151,6 +151,68 @@ This is how the MapStore client works: it logs in with `POST /session/login` and
 
 A user attribute named `UUID` can also be sent as a token, in the same `Authorization: Bearer <value>` header, if exactly one user has that value. The MapStore client adds this attribute to the users it creates. Unlike session tokens, it does not expire: treat it as a password.
 
+The check is done by the `authenticationTokenProcessingFilter` bean (class `UserAttributeTokenAuthenticationFilter`) of `geostore-spring-security.xml`. Its properties can be changed, like those of any other bean, in the `mapstore-ovr.properties` file of the [data directory](externalized-configuration.md#using-a-data-directory):
+
+| Property | Default | Description |
+|---|---|---|
+| `attributeName` | `UUID` | Name of the user attribute that holds the token |
+| `tokenHeader` | `Authorization` | Header that carries the token |
+| `tokenPrefix` | `Bearer` followed by a space | Prefix of the header value (compared ignoring case); headers without it are ignored |
+| `cacheSize` | `1000` | Maximum number of tokens kept in memory |
+| `cacheExpiration` | `60` | Seconds after which a cached token is checked again against the database |
+
+```properties
+authenticationTokenProcessingFilter.attributeName=UUID
+authenticationTokenProcessingFilter.cacheExpiration=30
+```
+
+<!-- TODO(review): runtime test of the two properties above in mapstore-ovr.properties. -->
+
+!!! note
+    `tokenHeader` and `tokenPrefix` apply to this filter only: [session tokens](#session-tokens) are read by the `sessionTokenProcessingFilter` bean, which has the same properties and keeps `Authorization: Bearer`. The MapStore client sends its session token as `Authorization: Bearer`, so leave these defaults unless the user attribute token is used only by other clients.
+
+#### Validating tokens with an external service
+
+Instead of a user attribute, tokens can be validated by an external web service, with the `WebServiceTokenAuthenticationFilter` class. It calls a URL with the token and reads the user name from the response. To use it, replace the `authenticationTokenProcessingFilter` bean in `geostore-spring-security.xml` (`WEB-INF/classes` in the MapStore WAR, or `src/main/resources` in a [MapStore project](configuration-files.md#back-end-security-configuration-files)): the user attribute token is then no longer accepted.
+
+```xml
+<bean id="authenticationTokenProcessingFilter"
+      class="it.geosolutions.geostore.services.rest.security.WebServiceTokenAuthenticationFilter">
+    <!-- URL of the service; {token} is replaced by the token -->
+    <constructor-arg value="https://auth.example.com/session/username/{token}"/>
+    <!-- optional: regular expression whose first group is the user name -->
+    <property name="searchUser" value="^.*?&quot;user&quot;\s*:\s*&quot;([^&quot;]+)&quot;.*$"/>
+    <property name="connectTimeout" value="5"/>
+    <property name="readTimeout" value="10"/>
+</bean>
+```
+
+- The service must answer `200` with the user name, or with a document that contains it: `searchUser` is applied to the whole response, with line breaks removed, and its first group is the user name. Without `searchUser`, the whole response is the user name. Examples: `^\s*(.*)\s*$` (the trimmed text), `^.*?<username>(.*?)</username>.*$` (an XML element).
+- `connectTimeout` and `readTimeout` are in seconds (defaults `5` and `10`).
+- `tokenHeader`, `tokenPrefix`, `cacheSize` and `cacheExpiration` are the same as above.
+- With `autoCreateUser` set to `true` (default `false`), users that do not exist are created, with role `USER`, no password and no groups. `enableAutoCreatedUsers` (default `true`) sets whether they are created enabled. A `userMapper` can fill their attributes from the response, for example a `it.geosolutions.geostore.core.security.JSONExpressionUserMapper` for JSON responses: it maps attribute names to [SpEL](https://docs.spring.io/spring-framework/reference/core/expressions.html) expressions evaluated on the parsed JSON. The response is passed to the mapper only when `searchUser` is set.
+
+```xml
+<bean id="authenticationTokenProcessingFilter"
+      class="it.geosolutions.geostore.services.rest.security.WebServiceTokenAuthenticationFilter">
+    <constructor-arg value="https://auth.example.com/session/{token}"/>
+    <property name="searchUser" value="^.*?&quot;user&quot;\s*:\s*&quot;([^&quot;]+)&quot;.*$"/>
+    <property name="autoCreateUser" value="true"/>
+    <property name="userMapper">
+        <bean class="it.geosolutions.geostore.core.security.JSONExpressionUserMapper">
+            <constructor-arg>
+                <map>
+                    <entry key="email" value="email"/>
+                </map>
+            </constructor-arg>
+        </bean>
+    </property>
+</bean>
+```
+
+!!! warning
+    Use an `https` URL of a service you control: whoever answers it decides which user the request is authenticated as.
+
 ### OpenID Connect and OAuth2
 
 When OpenID Connect is configured, users log in through the identity provider with the `/openid` services, and the access token of the identity provider can then be used as `Authorization: Bearer` token. See [OpenID Connect](integrations/users/openId.md#integration-with-openid-connect) for the configuration, and [/openid](#openid) for the services.
@@ -290,6 +352,35 @@ curl -u "$USR" -X POST -H 'Content-Type: text/xml' -d @rules.xml "$B/resources/r
 ```
 
 To make a resource public, grant read to the `everyone` group. To grant a group access to many resources at once, see `update_security_rules` in [/usergroups](#usergroups).
+
+#### How permissions are evaluated
+
+- Administrators can read and write every resource; the rules are not checked.
+- For the other users, including the anonymous `guest`, the access is the **union** of the rules that apply to the request: the rules of the user, those of any group of the user (`everyone` included) and those of an IP range that contains the address of the request. A user can read if at least one of them has `canRead`, and write if at least one has `canWrite`. Rules only grant access: an IP range cannot restrict what a user or group rule allows.
+- `canRead` and `canWrite` are independent: a rule with only `canWrite` does not give read access.
+- The user who creates a resource gets a rule with read and write. It is an ordinary rule: the `POST` on the permissions replaces it too.
+- In searches and lists, resources shared with a group of the user are returned only if they are `advertised`; they can still be read by id. <!-- TODO(review): check this for every search service. -->
+
+For example, `jdoe` created `resource1`, `user1` is in `groupA`, `user2` in `groupB`, and `resource1` has these rules:
+
+| Rule | `canRead` | `canWrite` |
+|---|---|---|
+| user `jdoe` (creator) | yes | yes |
+| group `groupA` | no | yes |
+| group `groupB` | yes | yes |
+| IP range `10.0.0.0/8` | yes | no |
+
+| Request | Read | Write |
+|---|---|---|
+| `jdoe` | yes | yes |
+| `user1` | no | yes |
+| `user1` from `10.1.2.3` | yes | yes |
+| `user2` | yes | yes |
+| any user or `guest` from `10.1.2.3` | yes | no |
+| any other user or `guest` | no | no |
+| an administrator | yes | yes |
+
+<!-- TODO(review): verify the rows "user1" (W only) and "user1 from 10.1.2.3" against a running instance. -->
 
 ### Tags
 
