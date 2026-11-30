@@ -51,7 +51,7 @@ http://localhost:8081/#viewer/openlayers/mycontext
     }
 ```
 
-These static map contexts are accessible by anyone. If you want to customize standard maps (that are listed in home page and where you can define) manually, you will have to edit the maps using the [GeoStore REST API](https://github.com/geosolutions-it/geostore/wiki/REST-API).
+These static map contexts are accessible by anyone. If you want to customize standard maps (that are listed in home page and where you can define) manually, you will have to edit the maps using the [GeoStore REST API](geostore-rest-api.md#geostore-rest-api).
 
 ## Map options
 

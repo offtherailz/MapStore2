@@ -50,7 +50,7 @@ I am assuming this is a new installation, so no existing user or map will be pre
 
 ## Database preparation
 
-1. Follow [Geostore wiki](https://github.com/geosolutions-it/geostore/wiki/Building-instructions#building-geostore-with-postgres-support) to setup a postgresql database (ignore the geostore_test part)
+1. Follow [Database Setup](../database-setup.md#database-creation-and-setup) to setup a PostgreSQL database
 2. Start your Tomcat at least once, so `mapstore.war`will be extracted in the `webapps` directory of tomcat instance.
 3. Stop Tomcat.
 4. Copy from the extracted folder (`<TOMCAT_DIR>/webapps/mapstore`) the file located at `WEB-INF/classes/db-conf/postgres.properties` to replace the file `WEB-INF/classes/geostore-database-ovr.properties`.
@@ -65,7 +65,7 @@ On the first start with the empty database, MapStore creates only the `admin` us
 
 Follow [this guide](https://github.com/geosolutions-it/MapStore2/tree/master/backend/geostore/geoserver)
 
-Create the empty GeoStore database using scripts as described in [GeoStore WIKI](https://github.com/geosolutions-it/geostore/wiki/Building-instructions#building-geostore-with-postgres-support).
+Create the empty GeoStore database using scripts as described in [Database Setup](../database-setup.md#database-creation-and-setup).
 
 The following procedure will make GeoServer accessible to users stored in the MapStore database. In case of the users on MapStore and GeoServer have the same name, the users of MapStore will have precedence. At the end of the procedure, if you access with the user `admin`, you will have to use the password of the `admin` user of MapStore.
 

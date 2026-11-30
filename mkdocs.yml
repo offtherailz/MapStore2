@@ -192,6 +192,7 @@ nav:
       - Advanced Project Customization: 'developer-guide/advanced-project-customization.md'
     - Communicating with MapStore:
       - API usage: 'developer-guide/API-usage.md'
+      - GeoStore REST API: 'developer-guide/geostore-rest-api.md'
       - MapViewer query parameters: 'developer-guide/map-query-parameters.md'
 plugins:
   - search
