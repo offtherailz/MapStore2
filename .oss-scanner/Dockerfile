@@ -19,13 +19,14 @@ WORKDIR /src
 RUN npm install --no-audit --no-fund \
     && NODE_OPTIONS=--max-old-space-size=8192 npm run fe:build
 
-# Backend (backend/ services, web, printing) and the mapstore.war in product/target. Java tests run here;
-# a failing test is reported but does not fail the image.
+# Backend (backend/: MapStore services, web, printing, GeoStore and the HTTP Proxy) and the mapstore.war in
+# product/target. Java tests run here, GeoStore's with H2; a failing test is reported but does not fail the image.
 RUN mvn -B -ntp install -Pprinting -Dmaven.test.failure.ignore=true
 
 # Tomcat with the war, to run MapStore offline with the same JVM option as the official image:
 #   INITIAL_ADMIN_PASSWORD=<password> CATALINA_OPTS=-XX:-UseBASE64Intrinsics /opt/tomcat/bin/catalina.sh run
 # The application is then at http://localhost:8080/mapstore/ (admin user created from INITIAL_ADMIN_PASSWORD).
+# GeoStore's REST API is at /mapstore/rest/geostore/ and the HTTP Proxy at /mapstore/proxy/.
 RUN TOMCAT_VERSION=$(sed -n 's:.*<tomcat.version>\(.*\)</tomcat.version>.*:\1:p' pom.xml | head -1) \
     && mvn -B -ntp dependency:copy -Dartifact=org.apache.tomcat:tomcat:${TOMCAT_VERSION}:zip -DoutputDirectory=/tmp/tomcat \
     && unzip -q /tmp/tomcat/tomcat-${TOMCAT_VERSION}.zip -d /opt \
