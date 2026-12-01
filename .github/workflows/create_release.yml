@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release. (format: `YYYY.MM.mm`)'
+        description: 'Version to release, without the v prefix (format: `MAJOR.MINOR.PATCH`, e.g. `3.1.0`)'
         required: true
       previousVersion:
-        description: 'Previous version to release, for full changelog link generation (format: `YYYY.MM.mm`)'
+        description: 'Previous version to release, for full changelog link generation (e.g. `3.0.2`; `2026.03.01` for the first release after the 2026.03.xx series)'
         required: true
 jobs:
   ################

@@ -7,13 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release. (format: `YYYY.MM.mm`)'
+        description: 'Version to release, also used for the Maven modules, package.json and the tag (format: `MAJOR.MINOR.PATCH`, e.g. `3.1.0`)'
         required: true
       previous-ms-version:
-        description: 'previous MapStore version for changelog generation. (format: `YYYY.MM.mm`)'
-        required: true
-      java-modules-version:
-        description: 'version to fix for the Maven modules and package.json, accordingly with release schedule (e.g. `3.1.0`)'
+        description: 'previous MapStore version for changelog generation (e.g. `3.0.2`; `2026.03.01` for the first release after the 2026.03.xx series)'
         required: true
       main-branch:
         description: 'main branch name'
@@ -52,10 +49,15 @@ jobs:
       env:
           LAST_MS_VERSION: ${{ github.event.inputs.previous-ms-version }}
           NEW_MS_VERSION: ${{ github.event.inputs.version }}
-          JAVA_MODULES_NEW_VERSION: ${{ github.event.inputs.java-modules-version }}
           BOT_DISPLAY_NAME: ${{ steps.bot-details.outputs.name }}
           BOT_EMAIL: ${{ steps.bot-details.outputs.email }}
       run: |
+        # the release is named after the version of the Maven modules and package.json
+        if ! [[ "$NEW_MS_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version to release must be MAJOR.MINOR.PATCH (e.g. 3.1.0), without the v prefix: $NEW_MS_VERSION"
+            exit 1
+        fi
+        JAVA_MODULES_NEW_VERSION=$NEW_MS_VERSION
 
         ## Generate changelog
         function update_changelog () {
@@ -133,7 +135,6 @@ jobs:
             BOT_EMAIL: ${{ steps.bot-details.outputs.email }}
             LAST_MS_VERSION: ${{ github.event.inputs.previous-ms-version }}
             NEW_MS_VERSION: ${{ github.event.inputs.version }}
-            JAVA_MODULES_NEW_VERSION: ${{ github.event.inputs.java-modules-version }}
             GH_TOKEN: ${{ github.token }}
         run: |
           ## Generate changelog

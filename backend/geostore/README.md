@@ -6,7 +6,7 @@ GeoStore performs authentication internally (the auth framework is pluggable), a
 
 A comprehensive [REST API](https://github.com/geosolutions-it/geostore/wiki/REST-API) allows an easy handling of internal resources, so that client side applications can easily query the store, while remote server side applications can integrate with GeoStore using the GeoStoreClient, a utility Java class that hides the REST communication complexities.
 
-GeoStore used to live in its own repository, [geosolutions-it/geostore](https://github.com/geosolutions-it/geostore), which keeps its history and the maintenance branches of the releases before MapStore 2027.01.00. It is now part of MapStore, and built, versioned and released with it.
+GeoStore used to live in its own repository, [geosolutions-it/geostore](https://github.com/geosolutions-it/geostore), which keeps its history and the maintenance branches of the releases before MapStore 3.0.0. It is now part of MapStore, and built, versioned and released with it.
 
 ## Documentation
 

@@ -2,7 +2,7 @@
 
 http-proxy is a simple Java based HTTP proxy that can be used to make cross origin calls from JavaScript based web applications. In MapStore it serves the `/proxy` endpoint; see the [proxy configuration](../../docs/developer-guide/proxy-configuration.md) page of the developer guide.
 
-It used to live in its own repository, [geosolutions-it/http-proxy](https://github.com/geosolutions-it/http-proxy), which keeps its history and the maintenance branches of the releases before MapStore 2027.01.00. It is now part of MapStore, and built, versioned and released with it. Its Maven coordinates are `it.geosolutions.proxy:http_proxy` (formerly `proxy:http_proxy`).
+It used to live in its own repository, [geosolutions-it/http-proxy](https://github.com/geosolutions-it/http-proxy), which keeps its history and the maintenance branches of the releases before MapStore 3.0.0. It is now part of MapStore, and built, versioned and released with it. Its Maven coordinates are `it.geosolutions.proxy:http_proxy` (formerly `proxy:http_proxy`).
 
 ## Build
 

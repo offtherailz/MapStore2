@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       release-branch:
-        description: MapStore branch name to use (YYYY.MM.xx). E.g. 2024.01.xx
-        required: true
+        description: MapStore branch name to use (MAJOR.MINOR.x, e.g. 3.1.x). Leave empty to take it from the version of the main branch
+        required: false
       main-branch:
         description: main branch
         default: master
@@ -49,19 +49,27 @@ jobs:
           # Optional
           git config user.name $BOT_DISPLAY_NAME
           git config user.email $BOT_EMAIL
-          BRANCH_NAME="${RELEASE_BRANCH}"
+          # the stable branch is named after the version of the main branch: 3.1.0-SNAPSHOT -> 3.1.x
+          OLD_JAVA_VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)
+          BASE_VERSION="${OLD_JAVA_VERSION%-SNAPSHOT}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$BASE_VERSION"
+          EXPECTED_BRANCH="${MAJOR}.${MINOR}.x"
+          BRANCH_NAME="${RELEASE_BRANCH:-$EXPECTED_BRANCH}"
+          if [ "$BRANCH_NAME" != "$EXPECTED_BRANCH" ]; then
+            echo "The branch name ($BRANCH_NAME) does not match the version of $MAIN_BRANCH ($OLD_JAVA_VERSION): expected $EXPECTED_BRANCH"
+            exit 1
+          fi
+          RELEASE_BRANCH="$BRANCH_NAME"
           echo "creating branch is $BRANCH_NAME"
           git checkout -b "$BRANCH_NAME"
           git push --set-upstream origin "$BRANCH_NAME"
           echo "branch created"
           echo "creating bump changes"
           git checkout "$MAIN_BRANCH"
-          OLD_JAVA_VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)
           echo "Incrementing java packages versions"
           # MAJOR.MINOR.PATCH-SNAPSHOT: the next release cut from the main branch is the next minor
-          # (release:update-versions would increment the patch instead)
-          BASE_VERSION="${OLD_JAVA_VERSION%-SNAPSHOT}"
-          IFS=. read -r MAJOR MINOR PATCH <<< "$BASE_VERSION"
+          # (release:update-versions would increment the patch instead). The major changes only
+          # by an explicit decision: set it by hand on the main branch before cutting the branch.
           NEXT_JAVA_VERSION="${MAJOR}.$((MINOR + 1)).0-SNAPSHOT"
           mvn -B versions:set -DnewVersion=$NEXT_JAVA_VERSION -DprocessAllModules -DgenerateBackupPoms=false -Pprinting,binary,printingbundle
           echo "Java packages versions updated from $OLD_JAVA_VERSION to $NEXT_JAVA_VERSION"
@@ -71,7 +79,7 @@ jobs:
           # package.json shares the version of the Maven modules
           echo "Updating project version to new version in package.json"
           npm version $NEXT_JAVA_VERSION --git-tag-version=false --allow-same-version
-          pr_branch_name="bump-${release-branch}-${RUN_ID}"
+          pr_branch_name="bump-${RELEASE_BRANCH}-${RUN_ID}"
           echo "Creating a temp PR on branch: ${pr_branch_name}"
           git checkout -b "${pr_branch_name}"
           find . -name 'pom.xml' | xargs git add

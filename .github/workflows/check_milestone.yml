@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       milestone_title:
-        description: "Milestone title to check (e.g. 2026.01.01)"
+        description: "Milestone title to check (e.g. 3.1.1)"
         required: true
         type: string
       target_branch:
-        description: "Release/backport branch to verify (e.g. 2026.01.xx)"
+        description: "Release/backport branch to verify (e.g. 3.1.x)"
         required: true
         type: string
       main_branch:

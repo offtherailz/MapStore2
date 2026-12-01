@@ -7,9 +7,9 @@ Pull Request merged into the target release branch.
 Configuration (priority: CLI args > environment variables > defaults):
   --token TOKEN          GitHub Personal Access Token
   --repo OWNER/NAME      Repository (default: geosolutions-it/MapStore2)
-  --milestone TITLE      Milestone title to check (e.g. 2026.01.01)
+  --milestone TITLE      Milestone title to check (e.g. 3.1.1)
   --main-branch BRANCH   Main development branch (default: master)
-  --branch BRANCH        Release/backport target branch (e.g. 2026.01.xx)
+  --branch BRANCH        Release/backport target branch (e.g. 3.1.x)
 
 Environment variable equivalents:
   GITHUB_TOKEN, REPO, MILESTONE_TITLE, MAIN_BRANCH, TARGET_BRANCH
@@ -17,8 +17,8 @@ Environment variable equivalents:
 Usage example:
   python check_milestone.py \\
       --token ghp_... \\
-      --milestone 2026.01.01 \\
-      --branch 2026.01.xx
+      --milestone 3.1.1 \\
+      --branch 3.1.x
 
 Icon legend per row:
   ✅  PR merged on main AND backport merged (or pre-branch-cut: no backport needed)
@@ -47,12 +47,12 @@ _parser.add_argument("--token",       default=os.environ.get("GITHUB_TOKEN", "")
                      help="GitHub Personal Access Token")
 _parser.add_argument("--repo",        default=os.environ.get("REPO", "geosolutions-it/MapStore2"),
                      help="Repository in owner/name format")
-_parser.add_argument("--milestone",   default=os.environ.get("MILESTONE_TITLE", "2026.01.01"),
+_parser.add_argument("--milestone",   default=os.environ.get("MILESTONE_TITLE", "3.1.1"),
                      help="Milestone title to verify")
 _parser.add_argument("--main-branch", default=os.environ.get("MAIN_BRANCH", "master"),
                      dest="main_branch",
                      help="Main development branch (default: master)")
-_parser.add_argument("--branch",      default=os.environ.get("TARGET_BRANCH", "2026.01.xx"),
+_parser.add_argument("--branch",      default=os.environ.get("TARGET_BRANCH", "3.1.x"),
                      help="Release/backport target branch")
 _ARGS = _parser.parse_args()
 
