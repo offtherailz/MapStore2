@@ -18,7 +18,7 @@ coverage
 ## IDEs configs and Java projects
 
 .vscode
-java/
+backend/
 
 ## Actually prettier is used only for JSON files, so other files are ignored
 

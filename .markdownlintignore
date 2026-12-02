@@ -4,3 +4,5 @@ product
 web/client/dist
 **/target
 venv
+backend/geostore/doc
+backend/geostore/src
