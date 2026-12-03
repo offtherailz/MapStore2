@@ -363,9 +363,6 @@
                     <overlay>
                         <groupId>it.geosolutions.mapstore</groupId>
                         <artifactId>mapstore-webapp</artifactId>
-                        <excludes>
-                            <exclude>WEB-INF/lib/*</exclude>
-                        </excludes>
                     </overlay>
                 </overlays>
             </configuration>
@@ -456,61 +453,10 @@
                 </plugins>
             </build>
             <dependencies>
-                <!-- mapfish-print: drop what the WAR already ships from mapstore-services, GeoStore and http_proxy -->
+                <!-- mapfish-print -->
                 <dependency>
                     <groupId>org.mapfish.print</groupId>
                     <artifactId>print-lib</artifactId>
-                    <exclusions>
-                        <exclusion>
-                            <groupId>com.fasterxml.jackson.core</groupId>
-                            <artifactId>jackson-annotations</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>com.fasterxml.jackson.core</groupId>
-                            <artifactId>jackson-core</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>com.fasterxml.jackson.core</groupId>
-                            <artifactId>jackson-databind</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.springframework</groupId>
-                            <artifactId>spring-web</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.springframework</groupId>
-                            <artifactId>spring-context</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.glassfish.jaxb</groupId>
-                            <artifactId>jaxb-runtime</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>jakarta.xml.bind</groupId>
-                            <artifactId>jakarta.xml.bind-api</artifactId>
-                        </exclusion>
-                        <!-- drop the HTTP Client and Core jar -->
-                        <exclusion>
-                            <groupId>org.apache.httpcomponents</groupId>
-                            <artifactId>httpclient</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.apache.httpcomponents</groupId>
-                            <artifactId>httpcore</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.apache.httpcomponents.client5</groupId>
-                            <artifactId>httpclient5</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.apache.httpcomponents.core5</groupId>
-                            <artifactId>httpcore5</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.apache.httpcomponents.core5</groupId>
-                            <artifactId>httpcore5-h2</artifactId>
-                        </exclusion>
-                    </exclusions>
                 </dependency>
             </dependencies>
             </profile>
