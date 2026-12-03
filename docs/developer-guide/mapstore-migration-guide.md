@@ -141,7 +141,7 @@ If your project manages libraries of its own there, keep those entries after the
 +    </dependency>
 ```
 
-**2.2** Remove the `<version>` of the dependencies managed by MapStore: `mapstore-services`, `junit`, `mockito-core`, `jakarta.servlet-api` and, in the `printing` profile, `print-lib`. Remove also the `jackson-bom` dependency and the whole `<dependencyManagement>` block of the `printing` profile.
+**2.2** Remove the `<version>` of the dependencies managed by MapStore: `mapstore-services`, `junit`, `mockito-core`, `jakarta.servlet-api` and, in the `printing` profile, `print-lib`. Do the same for the GeoStore modules (`geostore-model`, `geostore-services-api`, ...), in any module of the project that uses them. Remove also the `jackson-bom` dependency and the whole `<dependencyManagement>` block of the `printing` profile.
 
 ```diff
      <dependency>
