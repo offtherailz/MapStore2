@@ -32,6 +32,10 @@ env:
   RUNNER_REPO: offtherailz/MapStore2
   RUNNER_REF: e2e-playwright-suites
   PLAYWRIGHT_VERSION: "1.64.0"
+  # Defects the tested versions are known to have (E2E_KNOWN_ISSUES, see tests/config.js):
+  # their tests are expected to fail there. Remove an entry when the fix is merged.
+  KNOWN_ISSUES_MASTER: "widgetMaximize,searchAfterSaveAs"
+  KNOWN_ISSUES_STABLE: ""
 
 jobs:
   plan:
@@ -54,11 +58,13 @@ jobs:
           fi
           PROFILES="${PROFILES:-base,geoserver,geofence,oidc,ldap}"
           # Nightly images: master-dev for master, <branch>-qa for a stable branch.
-          matrix=$(jq -cn --arg targets "$TARGETS" --arg profiles "$PROFILES" '
+          matrix=$(jq -cn --arg targets "$TARGETS" --arg profiles "$PROFILES" \
+            --arg master "$KNOWN_ISSUES_MASTER" --arg stable "$KNOWN_ISSUES_STABLE" '
             [ ($targets | split(",")[]) as $ref
               | ($profiles | split(",")[]) as $profile
               | { ref: $ref,
                   image: ("geosolutionsit/mapstore2:" + (if $ref == "master" then "master-dev" else $ref + "-qa" end)),
+                  knownIssues: (if $ref == "master" then $master else $stable end),
                   profile: $profile } ]')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" | jq .
@@ -123,6 +129,7 @@ jobs:
         working-directory: mapstore
         env:
           CI: "true"
+          E2E_KNOWN_ISSUES: ${{ matrix.knownIssues }}
         run: bash utility/e2e-test-runner/e2e-docker.sh --profiles "${{ matrix.profile }}" --image "${{ matrix.image }}"
 
       - name: Summary
@@ -131,9 +138,13 @@ jobs:
         run: |
           {
             echo "### ${{ matrix.ref }} / ${{ matrix.profile }} (${{ matrix.image }})"
-            if [[ -f reports/test-results/.last-run.json ]]; then
-              echo "Status: **$(jq -r '.status' reports/test-results/.last-run.json)**"
-              jq -r '.failedTests[]? | "- failed: " + .' reports/test-results/.last-run.json
+            if [[ -f reports/results.json ]]; then
+              jq -r '.stats | "**\(.expected) passed, \(.unexpected) failed, \(.flaky) flaky, \(.skipped) skipped**"' reports/results.json
+              jq -r '[.. | objects | select(has("tests") and has("title"))
+                      | select(any(.tests[]; .status == "unexpected" or .status == "flaky"))
+                      | "- \(.tests[0].status == "flaky" | if . then "flaky" else "failed" end): \(.file):\(.line) \(.title)"] | .[]' reports/results.json
+            else
+              echo "No results: the stack did not start, see the Docker logs in the artifact."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -144,6 +155,7 @@ jobs:
           name: e2e-${{ matrix.ref }}-${{ matrix.profile }}
           path: |
             mapstore/reports/html
+            mapstore/reports/results.json
             mapstore/reports/test-results
             mapstore/e2e-docker-logs-*.txt
           retention-days: 14

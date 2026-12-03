@@ -7,6 +7,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const { envFile, envName } = loadE2EEnv();
 const baseURL = process.env.BASE_URL ?? 'http://localhost:8081/';
+// Reports of a run; E2E_REPORTS_DIR keeps the ones of several runs apart.
+const reports = path.resolve(process.cwd(), process.env.E2E_REPORTS_DIR ?? 'reports');
 
 export default defineConfig({
     testDir: path.join(__dirname, 'tests'),
@@ -21,8 +23,8 @@ export default defineConfig({
     retries: process.env.CI ? 2 : 0,
     workers: process.env.CI ? 1 : 1,
     reporter: [
-        ['html', { outputFolder: path.join(process.cwd(), 'reports', 'html'), open: 'never' }],
-        ['json', { outputFile: path.join(process.cwd(), 'reports', 'results.json') }],
+        ['html', { outputFolder: path.join(reports, 'html'), open: 'never' }],
+        ['json', { outputFile: path.join(reports, 'results.json') }],
         ['list']
     ],
     use: {
@@ -37,7 +39,7 @@ export default defineConfig({
         navigationTimeout: 30000
     },
     timeout: 60000,
-    outputDir: path.join(process.cwd(), 'reports', 'test-results'),
+    outputDir: path.join(reports, 'test-results'),
     projects: [
         {
             name: 'chromium',

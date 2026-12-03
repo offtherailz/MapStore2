@@ -139,8 +139,11 @@ async function cleanExtensions() {
 async function globalSetup() {
     await adapter.beforeSetup?.();
     await checkAdministrator();
-    await cleanFixtures();
-    await cleanExtensions();
+    // E2E_KEEP_FIXTURES leaves the fixtures of a run that is still going on the same instance.
+    if (!process.env.E2E_KEEP_FIXTURES) {
+        await cleanFixtures();
+        await cleanExtensions();
+    }
     await adapter.afterSetup?.();
 }
 

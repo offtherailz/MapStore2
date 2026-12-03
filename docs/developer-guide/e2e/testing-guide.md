@@ -152,6 +152,9 @@ E2E_ENV_FILE=.env.customer-acme npx @mapstore/e2e-test-runner --suites auth
 | `MS_PASSWORD_STANDARD` | Password for `MS_USER_STANDARD` |
 | `E2E_ADAPTER` | Module of a project built on MapStore that replaces sign in, the authentication of the API clients and adds its own setup, see [Projects built on MapStore](#projects-built-on-mapstore) |
 | `E2E_HOME_HASH` | Hash of the home page when it is not `#/` (for example `#/home`) |
+| `E2E_KNOWN_ISSUES` | Comma-separated defects the version under test is known to have (`KNOWN_ISSUES` in `tests/config.js`): their tests are expected to fail |
+| `E2E_REPORTS_DIR` | Folder of the reports (default `reports`), to keep the ones of several runs apart |
+| `E2E_KEEP_FIXTURES` | Skips the removal of the `E2E_*` fixtures at startup, when another run is using the same instance |
 | `E2E_TRACE`, `E2E_VIDEO` | Playwright `trace` and `video` modes; `on` records every test, to [review a run](#reviewing-a-run-scenario-by-scenario) |
 
 ---
