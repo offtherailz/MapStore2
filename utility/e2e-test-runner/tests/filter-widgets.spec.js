@@ -1,5 +1,5 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
-import { hasFeature, getServiceUrl } from './config.js';
+import { hasFeature, hasKnownIssue, getServiceUrl } from './config.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { login } from './helpers/auth.js';
@@ -184,7 +184,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
         // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
         // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
         // xxs breakpoint only, while its layouts stay on md.
-        test.fail();
+        test.fail(hasKnownIssue('widgetMaximize'), 'Known issue widgetMaximize (#12984)');
         await page.setViewportSize({ width: 1280, height: 1100 });
         const map = await data.map({ data: mapConfig([background(), fixtureLayer()]) });
         await openMapViewer(page, map.id);
@@ -395,7 +395,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
         // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
         // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
         // xxs breakpoint only, while its layouts stay on md.
-        test.fail();
+        test.fail(hasKnownIssue('widgetMaximize'), 'Known issue widgetMaximize (#12984)');
         const map = await data.map({ data: mapConfig([background(), eventsLayer()]) });
         await openMapViewer(page, map.id);
         await newEventsTimeSlider(page);
@@ -413,7 +413,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
         // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
         // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
         // xxs breakpoint only, while its layouts stay on md.
-        test.fail();
+        test.fail(hasKnownIssue('widgetMaximize'), 'Known issue widgetMaximize (#12984)');
         const context = await data.context({ data: await viewerContextPayload(page, { layers: [background(), eventsLayer()], exclude: ['Timeline'] }) });
         await openAppTarget(page, `#/context/${context.name}`);
         await expect(page.locator('.ol-viewport')).toBeVisible({ timeout: 30000 });

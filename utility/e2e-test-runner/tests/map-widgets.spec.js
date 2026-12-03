@@ -1,5 +1,5 @@
 import { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI } from './fixtures.js';
-import { hasFeature, getServiceUrl } from './config.js';
+import { hasFeature, hasKnownIssue, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { wizardNext, saveWidget, selectComboByLabel, startTextWidget, commitTextWidgetBody } from './helpers/dashboard.js';
@@ -156,7 +156,7 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
         // wrong", console: "ResponsiveReactGridLayout: cols entry for breakpoint md is
         // missing!") since react-grid-layout 2 (#12984): the maximized widget is given the
         // xxs breakpoint only, while its layouts stay on md.
-        test.fail();
+        test.fail(hasKnownIssue('widgetMaximize'), 'Known issue widgetMaximize (#12984)');
         /** Types in the cell of the column with the given header, in the row of an attribute. */
         async function typeInCell(header, attribute, text) {
             const headerBox = await page.locator('.react-grid-HeaderCell').filter({ hasText: new RegExp(`^${header}$`) }).first().boundingBox();

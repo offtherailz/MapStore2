@@ -1,5 +1,5 @@
 import { test, expect, fromScenario } from './fixtures.js';
-import { hasFeature, getServiceUrl } from './config.js';
+import { hasFeature, hasKnownIssue, getServiceUrl } from './config.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { viewerContextPayload } from './helpers/content.js';
@@ -183,7 +183,7 @@ test.describe('Search bar', () => {
     test('A search result zooms the map right after Save as', fromScenario('Maps/Options/Search_bar — Custom Search Service on Map Context'), async({ page, api, data }) => {
         // After Save as, picking a result places its marker but leaves the zoom unchanged,
         // until the page is loaded again.
-        test.fail();
+        test.fail(hasKnownIssue('searchAfterSaveAs'), 'Known issue searchAfterSaveAs');
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
         const source = await data.map({ data: italyMap() });
         const mapName = data.name('saved-as');
