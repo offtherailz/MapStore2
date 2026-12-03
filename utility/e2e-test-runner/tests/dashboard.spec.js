@@ -13,6 +13,7 @@ import {
     commitTextWidgetBody,
     selectCombo,
     selectComboByLabel,
+    chooseChartType,
     pickFixtureLayer
 } from './helpers/dashboard.js';
 
@@ -39,39 +40,72 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
         const dashboard = await data.dashboard();
         const widgetTitle = 'E2E text widget';
         const widgetBody = 'Written by the E2E suite';
+        const linkedWord = 'suite';
+        const linkTarget = 'https://mapstore.geosolutionsgroup.com/';
 
         await openDashboard(page, dashboard.id);
 
-        await test.step('Build a text widget', async() => {
+        // The body is a Draft.js editor: it only records real key events and selections.
+        const editor = page.locator('.rdw-editor-main [contenteditable="true"]').first();
+        const card = page.locator('.mapstore-widget-card').filter({ hasText: widgetTitle });
+        const checkBody = async() => {
+            await expect(card.locator('strong, b').filter({ hasText: widgetBody.replace(` ${linkedWord}`, '') }).first()).toBeVisible();
+            await expect(card.getByRole('link', { name: linkedWord, exact: true })).toHaveAttribute('href', linkTarget);
+        };
+
+        await test.step('Enter a title and a text', async() => {
             await addWidget(page, 'Text');
             await page.getByPlaceholder('Insert title...').fill(widgetTitle);
-
-            // The body is a Draft.js editor: it only records real key events.
-            const editor = page.locator('[contenteditable="true"]').first();
             await editor.click();
             await editor.pressSequentially(widgetBody, { delay: 20 });
             await expect(editor).toContainText(widgetBody);
-
-            await commitTextWidgetBody(page);
-            await saveWidget(page);
         });
 
-        await test.step('The widget shows on the dashboard', async() => {
-            await expect(page.getByText(widgetTitle)).toBeVisible({ timeout: 15000 });
-            await expect(page.getByText(widgetBody)).toBeVisible();
+        await test.step('Select the text and make it bold', async() => {
+            await page.keyboard.press('ControlOrMeta+a');
+            // The inline styles sit in a drop-down of the toolbar.
+            await page.locator('.rdw-inline-dropdown').click();
+            await page.locator('.rdw-dropdownoption-default[title="Bold"]').click();
+            await expect(editor.locator('span[style*="font-weight: bold"]').first()).toContainText(widgetBody);
+        });
+
+        await test.step('Select a word and add a link to it', async() => {
+            // The last word is selected with the keyboard from the end of the text.
+            await editor.click();
+            await page.keyboard.press('End');
+            for (let i = 0; i < linkedWord.length; i++) {
+                await page.keyboard.press('Shift+ArrowLeft');
+            }
+            await page.locator('.rdw-option-wrapper[title="Link"]').click();
+            const popup = page.locator('.rdw-link-modal');
+            await expect(popup.locator('#linkTitle')).toHaveValue(linkedWord);
+            await popup.locator('#linkTarget').fill(linkTarget);
+            await popup.getByRole('button', { name: 'Add' }).click();
+            await expect(editor.locator('a, .rdw-link-decorator-wrapper').filter({ hasText: linkedWord }).first()).toBeVisible();
+        });
+
+        await test.step('Add the widget to the dashboard', async() => {
+            await commitTextWidgetBody(page);
+            await saveWidget(page);
+            await expect(card).toBeVisible({ timeout: 15000 });
+            await expect(card).toContainText(widgetBody);
+            await checkBody();
         });
 
         await test.step('Save the dashboard and reload it', async() => {
             await saveDashboard(page);
             await openDashboard(page, dashboard.id);
-            await expect(page.getByText(widgetTitle)).toBeVisible({ timeout: 20000 });
-            await expect(page.getByText(widgetBody)).toBeVisible();
+            await expect(card).toBeVisible({ timeout: 20000 });
+            await expect(card).toContainText(widgetBody);
+            await checkBody();
         });
     });
 
     test('Table widget on the fixture layer lists its features', fromScenario('Dashboard/Widget — Add a Table Widget'), async({ page, data }) => {
         const dashboard = await data.dashboard();
         const widgetTitle = 'E2E table widget';
+        const columnTitle = 'City';
+        const columnDescription = 'Name of the city';
 
         await openDashboard(page, dashboard.id);
 
@@ -84,20 +118,43 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
             await record.click();
         });
 
-        await test.step('Keep every column and name the widget', async() => {
+        await test.step('Enter a title and a description for the name attribute', async() => {
             await wizardNext(page);
             await expect(page.getByText('Configure table options')).toBeVisible({ timeout: 15000 });
+            // Cells of a row: selection checkbox, attribute name, title, tooltip.
+            const row = page.locator('.data-attribute-selector .react-grid-Row')
+                .filter({ has: page.locator('.react-grid-Cell').getByText('name', { exact: true }) });
+            for (const [index, value] of [[2, columnTitle], [3, columnDescription]]) {
+                const cell = row.locator('.react-grid-Cell').nth(index);
+                await cell.dblclick();
+                await page.keyboard.type(value);
+                await page.keyboard.press('Enter');
+                await expect(cell).toHaveText(value);
+            }
+        });
+
+        await test.step('Name the widget and add it', async() => {
             await wizardNext(page);
             await page.locator('input.form-control').first().fill(widgetTitle);
             await saveWidget(page);
         });
 
+        const card = page.locator('.mapstore-widget-card').filter({ hasText: widgetTitle });
+
         await test.step('The widget lists the fixture features', async() => {
             // The widget reports the total, while only the rows fitting its default height
             // are rendered: the count comes from the footer, the data from the first row.
-            await expect(page.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
-            await expect(page.locator('.react-grid-Row').first()).toBeVisible();
-            await expect(page.getByText(FIXTURE_FEATURES[0], { exact: true }).first()).toBeVisible();
+            await expect(card.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
+            await expect(card.locator('.react-grid-Row').first()).toBeVisible();
+            await expect(card.getByText(FIXTURE_FEATURES[0], { exact: true }).first()).toBeVisible();
+        });
+
+        await test.step('The name column shows its title, and its description on hover', async() => {
+            const header = card.locator('.react-grid-HeaderCell').getByText(columnTitle, { exact: true });
+            await expect(header).toBeVisible();
+            await expect(card.locator('.react-grid-HeaderCell').getByText('name', { exact: true })).toHaveCount(0);
+            await header.hover();
+            await expect(page.getByRole('tooltip')).toHaveText(columnDescription);
         });
     });
 
@@ -171,19 +228,39 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
 
         await openDashboard(page, dashboard.id);
 
-        await test.step('Build a bar chart of population by category', async() => {
+        await test.step('Pick the fixture layer and the bar chart type', async() => {
             await addWidget(page, 'Chart');
             await pickFixtureLayer(page, FIXTURE_LAYER_TITLE);
             await wizardNext(page);
             await expect(page.getByText('X Attribute').first()).toBeVisible({ timeout: 20000 });
+            await chooseChartType(page, 'Bar Chart');
         });
 
-        await test.step('The chart renders the aggregated categories', async() => {
+        await test.step('Customize it: population summed by category', async() => {
             await selectComboByLabel(page, 'X Attribute', 'category');
             await selectComboByLabel(page, 'Y Attribute', 'population');
             await selectComboByLabel(page, 'Operation', 'SUM');
-            await expect(page.locator('.js-plotly-plot')).toBeVisible({ timeout: 30000 });
-            await expect(page.getByText('capital').first()).toBeVisible({ timeout: 30000 });
+            const plot = page.locator('.js-plotly-plot').last();
+            // One bar per category: capital (Roma) and city (the other four).
+            await expect(plot.locator('.barlayer .point')).toHaveCount(2, { timeout: 30000 });
+            await expect(plot.getByText('capital', { exact: true })).toBeVisible();
+            await expect(plot.getByText('city', { exact: true })).toBeVisible();
+        });
+
+        await test.step('Name the widget and add it to the dashboard', async() => {
+            await expect.poll(async() => {
+                await wizardNext(page);
+                return page.getByText('Configure Widget Info').isVisible();
+            }, { timeout: 15000 }).toBe(true);
+            await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E bar chart');
+            await saveWidget(page);
+        });
+
+        await test.step('The dashboard shows the bar chart', async() => {
+            const card = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E bar chart' });
+            await expect(card.locator('.js-plotly-plot .barlayer .point')).toHaveCount(2, { timeout: 30000 });
+            await expect(card.locator('.js-plotly-plot').getByText('capital', { exact: true })).toBeVisible();
+            await expect(card.locator('.js-plotly-plot').getByText('city', { exact: true })).toBeVisible();
         });
     });
 
@@ -201,11 +278,11 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
         await test.step('Delete it through the widget menu', async() => {
             await page.getByText(widgetTitle).hover();
             await page.locator('button:has(.glyphicon-option-vertical)').first().click();
-            await page.getByRole('menuitem', { name: /delete|remove/i }).first().click();
-            const confirm = page.getByRole('button', { name: /^(delete|yes|remove)$/i }).last();
-            if (await confirm.isVisible().catch(() => false)) {
-                await confirm.click();
-            }
+            // The name of the item starts with its glyph.
+            await page.getByRole('menuitem', { name: /^\W*Delete$/ }).click();
+            const confirm = page.getByRole('dialog').filter({ hasText: 'Are you sure?' });
+            await confirm.getByRole('button', { name: 'Delete' }).click();
+            await expect(confirm).toHaveCount(0);
             await expect(page.getByText(widgetTitle)).toHaveCount(0, { timeout: 15000 });
         });
     });

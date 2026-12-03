@@ -1,7 +1,9 @@
+import { randomUUID } from 'crypto';
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, logout } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { openDashboard, addWidget, commitTextWidgetBody, saveWidget, saveDashboard } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, commitTextWidgetBody, saveWidget, saveDashboard } from './helpers/dashboard.js';
+import { mapConfig } from './helpers/map.js';
 import { openViewerDetails, editOpenDetails, saveFromViewer, openCardDetails } from './helpers/details.js';
 
 /** Bottom bar of the dashboard listing its layout views. */
@@ -28,19 +30,41 @@ async function openViewMenu(page, name) {
 
 const CONFIGURE_DIALOG = '.configure-view-dialog-container';
 
-/** Names the view whose configuration dialog is open. */
-async function nameView(page, name) {
+/** CSS rgb() of a hex colour, as computed styles report it. */
+function rgb(hex) {
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return `rgb(${r}, ${g}, ${b})`;
+}
+
+/**
+ * Names the view whose configuration dialog is open and, when given, picks its colour by
+ * typing its hex code in the colour picker.
+ *
+ * @param {string} [color] hex code without the leading #, e.g. 'd7191c'
+ */
+async function nameView(page, name, color) {
     const dialog = page.locator(CONFIGURE_DIALOG);
-    await dialog.locator('input[type="text"]').fill(name);
+    await dialog.locator('input[type="text"]').first().fill(name);
+    if (color) {
+        const swatch = dialog.locator('.ms-color-picker-swatch');
+        await swatch.click();
+        const hex = page.locator('.ms-sketch-picker input').first();
+        await hex.fill(color);
+        await hex.press('Enter');
+        // The picker hands the colour to the dialog when it closes.
+        await swatch.click();
+        await expect(page.locator('.ms-sketch-picker')).toHaveCount(0);
+        await expect(swatch).toHaveCSS('background-color', rgb(color));
+    }
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(viewTab(page, name)).toBeVisible();
 }
 
-async function configureView(page, from, to) {
+async function configureView(page, from, to, color) {
     const menu = await openViewMenu(page, from);
     await menu.getByRole('menuitem', { name: 'Configure' }).click();
-    await nameView(page, to);
+    await nameView(page, to, color);
 }
 
 /** Adds a text widget to the current view of the open dashboard. */
@@ -53,11 +77,15 @@ async function addTextWidget(page, title) {
 }
 
 /** Adds a view: its configuration dialog opens right away. */
-async function addView(page, name) {
+async function addView(page, name, color) {
     await page.locator(`${VIEWS} button[title="Add a layout view to the dashboard"]`).click();
     await expect(page.locator(CONFIGURE_DIALOG)).toBeVisible();
-    await nameView(page, name);
+    await nameView(page, name, color);
 }
+
+/** Colours given to the views, as hex codes. */
+const FIRST_COLOR = 'd7191c';
+const SECOND_COLOR = '2b83ba';
 
 test.describe('Dashboard views', () => {
     test('Views are renamed, added, moved and removed, and shown read only to visitors', fromScenario('Dashboard/CreateDelete — Tabbed View (@GH-11524 @GH-11527)'), async({ page, data }) => {
@@ -66,22 +94,33 @@ test.describe('Dashboard views', () => {
         await login(page);
         await openDashboard(page, dashboard.id);
 
-        await test.step('Rename the main view', async() => {
-            await configureView(page, 'Main view', 'E2E first');
+        await test.step('The view tabs are in a toolbar at the bottom of the dashboard', async() => {
+            const bar = await page.locator(VIEWS).boundingBox();
+            const viewport = page.viewportSize();
+            expect(bar.y).toBeGreaterThan(viewport.height * 0.8);
+            await expect(viewTab(page, 'Main view')).toBeVisible();
         });
 
-        await test.step('Add a second view and name it', async() => {
-            await addView(page, 'E2E second');
+        await test.step('Rename the main view and give it a colour', async() => {
+            await configureView(page, 'Main view', 'E2E first', FIRST_COLOR);
+            await expect(viewTab(page, 'E2E first')).toHaveCSS('border-bottom-color', rgb(FIRST_COLOR));
+        });
+
+        await test.step('Add a second view with its name and colour', async() => {
+            await addView(page, 'E2E second', SECOND_COLOR);
             await expect.poll(() => viewNames(page)).toEqual(['E2E first', 'E2E second']);
+            await expect(viewTab(page, 'E2E second')).toHaveCSS('border-bottom-color', rgb(SECOND_COLOR));
         });
 
         await test.step('Move the second view to the left and back', async() => {
             let menu = await openViewMenu(page, 'E2E second');
+            await expect(menuEntry(menu, 'Move left')).not.toHaveClass(/disabled/);
             await expect(menuEntry(menu, 'Move right')).toHaveClass(/disabled/);
             await menu.getByRole('menuitem', { name: 'Move left' }).click();
             await expect.poll(() => viewNames(page)).toEqual(['E2E second', 'E2E first']);
 
             menu = await openViewMenu(page, 'E2E second');
+            await expect(menuEntry(menu, 'Move right')).not.toHaveClass(/disabled/);
             await expect(menuEntry(menu, 'Move left')).toHaveClass(/disabled/);
             await menu.getByRole('menuitem', { name: 'Move right' }).click();
             await expect.poll(() => viewNames(page)).toEqual(['E2E first', 'E2E second']);
@@ -90,10 +129,8 @@ test.describe('Dashboard views', () => {
         await test.step('Remove a view, add another one and save', async() => {
             const menu = await openViewMenu(page, 'E2E second');
             await menu.getByRole('menuitem', { name: 'Delete' }).click();
-            const confirm = page.locator('[role="dialog"]').filter({ hasText: /delete|remove/i }).last();
-            if (await confirm.getByRole('button', { name: /^(Delete|Yes|Remove)$/ }).isVisible().catch(() => false)) {
-                await confirm.getByRole('button', { name: /^(Delete|Yes|Remove)$/ }).click();
-            }
+            const confirm = page.locator('[role="dialog"]').filter({ hasText: 'Do you want to remove this view from the dasboard?' });
+            await confirm.getByRole('button', { name: 'Yes' }).click();
             await expect(viewTab(page, 'E2E second')).toHaveCount(0);
 
             await addView(page, 'E2E third');
@@ -114,7 +151,10 @@ test.describe('Dashboard views', () => {
 
     test('A view shows a linked dashboard, read only', fromScenario('Dashboard/CreateDelete — Link dashboard in a view (@GH-11528 @GH-12032)'), async({ page, data }) => {
         const source = await data.dashboard();
-        const target = await data.dashboard();
+        // Saved as the editor saves a new dashboard: an empty Main view. The link option
+        // is offered only for a view whose layouts are known to be empty.
+        const target = await data.dashboard({ data: { widgets: [], layouts: [{ id: randomUUID(), name: 'Main view', color: null, xxs: [], md: [] }] } });
+        const map = await data.map({ data: mapConfig([]) });
         const linkedTitle = 'E2E linked widget';
 
         await login(page);
@@ -125,12 +165,15 @@ test.describe('Dashboard views', () => {
             await saveDashboard(page);
         });
 
-        await test.step('A view of another dashboard links the source', async() => {
+        await test.step('The Main view of another dashboard links the source', async() => {
             await openDashboard(page, target.id);
-            await page.locator(`${VIEWS} button[title="Add a layout view to the dashboard"]`).click();
+            const menu = await openViewMenu(page, 'Main view');
+            await menu.getByRole('menuitem', { name: 'Configure' }).click();
             const dialog = page.locator(CONFIGURE_DIALOG);
-            await dialog.locator('input[type="text"]').fill('E2E linked view');
+            const select = dialog.getByText('Select dashboard', { exact: true });
+            await expect(select).toHaveCount(0);
             await dialog.getByRole('checkbox', { name: 'Link existing dashboard' }).check();
+            await expect(select).toBeVisible();
             await dialog.locator('.Select-control').last().click();
             await page.locator('.Select-option').filter({ hasText: source.name }).click();
             await dialog.getByRole('button', { name: 'Save' }).click();
@@ -141,9 +184,16 @@ test.describe('Dashboard views', () => {
                 .toBe(true);
         });
 
-        await test.step('A view with widgets cannot link a dashboard', async() => {
+        await test.step('A view with a map widget cannot link a dashboard', async() => {
             await addView(page, 'E2E own view');
-            await addTextWidget(page, 'E2E own widget');
+            await addWidget(page, 'Map');
+            await page.getByText(map.name, { exact: true }).first().click();
+            await wizardNext(page);
+            await expect(page.getByText('Configure map options')).toBeVisible({ timeout: 20000 });
+            await wizardNext(page);
+            await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E own map');
+            await saveWidget(page);
+            await expect(page.locator('.mapstore-widget-card').filter({ hasText: 'E2E own map' }).locator('.ol-viewport')).toBeVisible({ timeout: 30000 });
             const menu = await openViewMenu(page, 'E2E own view');
             await menu.getByRole('menuitem', { name: 'Configure' }).click();
             await expect(page.locator(CONFIGURE_DIALOG).getByRole('checkbox', { name: 'Link existing dashboard' })).toBeDisabled();

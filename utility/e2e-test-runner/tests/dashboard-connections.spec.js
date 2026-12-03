@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, mapConfig, FIXTURE_FEATURES, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard, selectCombo, selectComboByLabel, pickFixtureLayer } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard, selectCombo, selectComboByLabel, chooseChartType, pickFixtureLayer } from './helpers/dashboard.js';
 
 /** Map centred on Rome, close enough to leave the other cities out of view. */
 function romeMapData() {
@@ -30,14 +30,18 @@ async function addMapWidget(page, mapName) {
     await expect(page.locator('.mapstore-widget-card .ol-viewport, .mapstore-widget-card canvas').first()).toBeVisible({ timeout: 30000 });
 }
 
-/** Connects the widget being built to the other one, through the plug button. */
-async function connect(page) {
+/**
+ * Connects the widget being built to another one, through the plug button.
+ *
+ * @param {string} [target] title of the widget to connect to, clicked on the dashboard
+ * when there are several candidates; without it the only candidate is used
+ */
+async function connect(page, target) {
     // The button shows an unplugged glyph until the widget is connected.
     await page.locator('button:has(.glyphicon-unplug)').filter({ visible: true }).first().click();
-    // With more candidates a menu lists them: the first one is picked.
-    const option = page.getByRole('menuitem').first();
-    if (await option.isVisible().catch(() => false)) {
-        await option.click();
+    if (target) {
+        await expect(page.getByText('Select the widget to connect')).toBeVisible();
+        await page.locator('.mapstore-widget-card').filter({ hasText: target }).click();
     }
     // Connected: the button shows a plug and turns green.
     await expect(page.locator('button.btn-success:has(.glyphicon-plug)').filter({ visible: true }).first()).toBeVisible();
@@ -140,42 +144,103 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => 
 
     test('A legend widget shows the layers of the map', fromScenario('Dashboard/Widget_Connections — Map-Legend connections'), async({ page, data }) => {
         const dashboard = await data.dashboard();
+        const legend = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E legend widget' });
 
         await openDashboard(page, dashboard.id);
-        await addMapWidget(page, mapName);
-        await addWidget(page, 'Legend');
-        await expect(page.getByText(FIXTURE_LAYER_TITLE).first()).toBeVisible({ timeout: 20000 });
-        await expect(page.locator('button:has(.glyphicon-plug), button:has(.glyphicon-unplug)').filter({ visible: true }).first()).toBeEnabled();
-        await wizardNext(page);
-        await saveWithTitle(page, 'E2E legend widget');
-        const legend = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E legend widget' });
-        await legend.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('.ms-node-expand').click();
-        await expect(legend.locator('img[src*="GetLegendGraphic"]').first()).toBeVisible({ timeout: 30000 });
+
+        await test.step('Add a map widget', async() => {
+            await addMapWidget(page, mapName);
+        });
+
+        await test.step('Add a legend widget: the legend of the map layer shows in the wizard', async() => {
+            await addWidget(page, 'Legend');
+            // The preview lists the layer with the rule of its default style.
+            await expect(page.getByText(FIXTURE_LAYER_TITLE, { exact: true }).filter({ visible: true }).last()).toBeVisible({ timeout: 20000 });
+            await expect(page.locator('img[src*="GetLegendGraphic"]').filter({ visible: true }).first()).toBeVisible({ timeout: 30000 });
+            await expect(page.locator('button:has(.glyphicon-plug), button:has(.glyphicon-unplug)').filter({ visible: true }).first()).toBeEnabled();
+        });
+
+        await test.step('Name the widget and add it to the dashboard', async() => {
+            await wizardNext(page);
+            await saveWithTitle(page, 'E2E legend widget');
+            await legend.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('.ms-node-expand').click();
+            await expect(legend.locator('img[src*="GetLegendGraphic"]').first()).toBeVisible({ timeout: 30000 });
+        });
     });
 
     test('A map connected to a table follows its filters', fromScenario('Dashboard/Widget_Connections — Parent Table-Map connections (@GH-9739 @GH-11709)'), async({ page, data }) => {
         const dashboard = await data.dashboard();
+        const table = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E parent table' });
+        const chart = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E child chart' }).locator('.js-plotly-plot');
+        // Quick filters of the table, in the order of its columns: id, name, category, population.
+        const quickFilter = (index) => table.locator('.react-grid-HeaderRow').nth(1).locator('input[type="text"]').nth(index);
+        const getMapWithFilter = (pattern) => page.waitForRequest((r) => /request=GetMap/i.test(r.url())
+            && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME))
+            && pattern.test(decodeURIComponent(r.url()).replace(/\+/g, ' ')));
 
         await openDashboard(page, dashboard.id);
-        await addWidget(page, 'Table');
-        await pickFixtureLayer(page, FIXTURE_LAYER_TITLE);
-        await wizardNext(page);
-        await wizardNext(page);
-        await saveWithTitle(page, 'E2E parent table');
-        await expect(page.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
 
-        await addWidget(page, 'Map');
-        await page.getByText(mapName, { exact: true }).first().click();
-        await wizardNext(page);
-        await connect(page);
-        await wizardNext(page);
-        await saveWithTitle(page, 'E2E child map');
+        await test.step('Add a table on the fixture layer', async() => {
+            await addWidget(page, 'Table');
+            await pickFixtureLayer(page, FIXTURE_LAYER_TITLE);
+            await wizardNext(page);
+            await wizardNext(page);
+            await saveWithTitle(page, 'E2E parent table');
+            await expect(table.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
+        });
 
-        // The quick filter of the table filters the layer of the map.
-        const filtered = page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME)) && /CQL_FILTER=[^&]*Milano/i.test(decodeURIComponent(r.url())));
-        const table = page.locator('.mapstore-widget-card').filter({ hasText: `${FIXTURE_FEATURES.length} Items` }).first();
-        await table.locator('.react-grid-HeaderRow').nth(1).locator('input[type="text"]').nth(1).fill('Milano');
-        await filtered;
+        await test.step('Add a map connected to the table', async() => {
+            await addWidget(page, 'Map');
+            await page.getByText(mapName, { exact: true }).first().click();
+            await wizardNext(page);
+            await connect(page);
+            await wizardNext(page);
+            await saveWithTitle(page, 'E2E child map');
+        });
+
+        await test.step('The table has the search option, and the map follows it', async() => {
+            const filtered = getMapWithFilter(/CQL_FILTER=[^&]*Milano/i);
+            await quickFilter(1).fill('Milano');
+            await filtered;
+            await expect(table.getByText('1 Item', { exact: true })).toBeVisible({ timeout: 30000 });
+            await quickFilter(1).fill('');
+            await expect(table.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
+        });
+
+        await test.step('Add a chart of the same layer connected to the table', async() => {
+            await addWidget(page, 'Chart');
+            await pickFixtureLayer(page, FIXTURE_LAYER_TITLE);
+            await wizardNext(page);
+            await chooseChartType(page, 'Bar Chart');
+            await selectComboByLabel(page, 'X Attribute', 'category');
+            await selectComboByLabel(page, 'Y Attribute', 'population');
+            await selectComboByLabel(page, 'Operation', 'SUM');
+            await connect(page, 'E2E parent table');
+            await expect.poll(async() => {
+                await wizardNext(page);
+                return page.getByText('Configure Widget Info').isVisible();
+            }, { timeout: 15000 }).toBe(true);
+            await saveWithTitle(page, 'E2E child chart');
+            await expect(chart.locator('.barlayer .point')).toHaveCount(2, { timeout: 30000 });
+        });
+
+        await test.step('Search a category in the table: the chart shows only it', async() => {
+            await quickFilter(2).fill('capital');
+            await expect(table.getByText('1 Item', { exact: true })).toBeVisible({ timeout: 30000 });
+            await expect(chart.locator('.barlayer .point')).toHaveCount(1, { timeout: 30000 });
+            await expect(chart.getByText('capital', { exact: true })).toBeVisible();
+            await expect(chart.getByText('city', { exact: true })).toHaveCount(0);
+        });
+
+        await test.step('Clear it and search a population above one million: the map shows only those', async() => {
+            await quickFilter(2).fill('');
+            await expect(table.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
+            const filtered = getMapWithFilter(/CQL_FILTER=[^&]*"population" > '1000000'/);
+            await quickFilter(3).fill('> 1000000');
+            // Roma and Milano.
+            await expect(table.getByText('2 Items', { exact: true })).toBeVisible({ timeout: 30000 });
+            await filtered;
+        });
     });
 
     test('The embed code shows the connections of the widgets when asked to', fromScenario('Dashboard/Share — Show the connections on embed dashboard'), async({ page, data }) => {

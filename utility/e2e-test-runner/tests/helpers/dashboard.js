@@ -109,6 +109,19 @@ async function pickFixtureLayer(page, title) {
     await record.click();
 }
 
+/**
+ * Picks a chart type in the chart step of the wizard. The type combo is the one showing
+ * the current type, "Bar Chart" for a new chart.
+ *
+ * @param {string} type e.g. 'Bar Chart', 'Pie Chart', 'Line Chart'
+ */
+async function chooseChartType(page, type) {
+    const combo = page.locator('.Select-control').filter({ hasText: /(Bar|Pie|Line|Gauge) Chart/ }).first();
+    await combo.click();
+    await page.locator('.Select-menu-outer').getByText(type, { exact: true }).click();
+    await expect(combo).toHaveText(type);
+}
+
 /** Saves the dashboard resource itself, through the top toolbar. */
 async function saveDashboard(page) {
     await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
@@ -126,5 +139,6 @@ export {
     commitTextWidgetBody,
     selectCombo,
     selectComboByLabel,
+    chooseChartType,
     pickFixtureLayer
 };
