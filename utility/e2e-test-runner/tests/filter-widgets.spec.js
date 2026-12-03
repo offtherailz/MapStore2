@@ -5,6 +5,7 @@ import { viewerContextPayload } from './helpers/content.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_FEATURES, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { wizardNext, saveWidget, selectComboByLabel, openDashboard, addWidget, pickFixtureLayer } from './helpers/dashboard.js';
+import { findShapes } from './helpers/pixels.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
 
@@ -18,8 +19,8 @@ function nextFilter(page) {
 }
 
 /** Opens the filter selector builder on the fixture layer, listing the city names. */
-async function newCityFilter(page, data) {
-    const map = await data.map({ data: mapConfig([background(), fixtureLayer()]) });
+async function newCityFilter(page, data, layer = fixtureLayer()) {
+    const map = await data.map({ data: mapConfig([background(), layer]) });
     await openMapViewer(page, map.id);
     await openLayersDrawer(page);
     await selectLayerNode(page, FIXTURE_LAYER_TITLE);
@@ -27,6 +28,30 @@ async function newCityFilter(page, data) {
     await page.getByText('Filter selector', { exact: true }).first().click();
     await selectComboByLabel(page, 'Value Attribute', 'name');
     await expect(items(preview(page))).toHaveCount(FIXTURE_FEATURES.length, { timeout: 30000 });
+}
+
+/**
+ * e2e:e2e_points_by_category (profiles/geoserver/seed-geoserver.sh) draws Rome, the capital,
+ * in red and the other cities in blue.
+ */
+const CLASSIFIED_STYLE = 'e2e:e2e_points_by_category';
+const CAPITAL_COLOR = '#d7191c';
+const CITY_COLOR = '#2b83ba';
+
+/**
+ * Number of city symbols the map draws in a colour: shapes of the size of the symbols of the
+ * style, so the swatches and buttons of the panels open over the map are not counted.
+ */
+async function citySymbols(page, color) {
+    const png = await page.locator('.ol-viewport').first().screenshot();
+
+    return findShapes(png, color, { tolerance: 20, minSize: 40 }).filter(({ size }) => size < 250).length;
+}
+
+/** The map draws the symbol of Rome and none of the other cities. */
+async function expectOnlyRome(page) {
+    await expect.poll(() => citySymbols(page, CITY_COLOR), { timeout: 20000 }).toBe(0);
+    expect(await citySymbols(page, CAPITAL_COLOR)).toBe(1);
 }
 
 /** The switch of an option of the Layout tab, found by its label. */
@@ -135,7 +160,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
     });
 
     test('A filter of the values of an attribute filters the connected layer', fromScenario('Maps/TOC/Widget — Filter Widget (@GH-11633 @GH-11892 @GH-11894)'), async({ page, data }) => {
-        await newCityFilter(page, data);
+        await newCityFilter(page, data, fixtureLayer({ style: CLASSIFIED_STYLE }));
 
         await test.step('The values are sorted in descending order', async() => {
             await selectComboByLabel(page, 'Sort By Attribute', 'name');
@@ -149,11 +174,15 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
             await descending;
         });
 
-        await connectToLayer(page);
-        const widget = await saveFilter(page, 'E2E cities filter');
-        const filter = nextFilter(page);
-        await items(widget).filter({ hasText: 'Roma' }).click();
-        expect(await filter).toContain('Roma');
+        await test.step('Connected to the layer, a click on Rome leaves only Rome on the map', async() => {
+            await connectToLayer(page);
+            const widget = await saveFilter(page, 'E2E cities filter');
+            await expect.poll(() => citySymbols(page, CITY_COLOR), { timeout: 20000 }).toBe(FIXTURE_FEATURES.length - 1);
+            const filter = nextFilter(page);
+            await items(widget).filter({ hasText: 'Roma' }).click();
+            expect(await filter).toBe(`("name"='Roma')`);
+            await expectOnlyRome(page);
+        });
     });
 
     test('A style list switches the style of the connected layer', fromScenario('Maps/TOC/Widget — Apply Style on  Filter Widget (@GH-11869 @GH-11870 @GH-12017)'), async({ page, data }) => {
@@ -187,25 +216,34 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
         test.fail(hasKnownIssue('widgetMaximize'), 'Known issue widgetMaximize (#12984)');
         await page.setViewportSize({ width: 1280, height: 1100 });
         const map = await data.map({ data: mapConfig([background(), fixtureLayer()]) });
-        await openMapViewer(page, map.id);
-        await openLayersDrawer(page);
-        await selectLayerNode(page, FIXTURE_LAYER_TITLE);
-        await layerToolbarButton(page, 'widgets').click();
-        await page.getByText('Filter selector', { exact: true }).first().click();
-        await selectComboByLabel(page, 'Data Source', 'User Defined');
-        await selectComboByLabel(page, 'Type', 'Filter list');
-        await page.getByText('Filters', { exact: true }).locator('xpath=following::button[.//*[contains(@class,"glyphicon-plus")]][1]').click();
-        await page.locator('tr, [class*=row]').filter({ hasText: 'Defined filter1' }).locator('button:has(.glyphicon-filter)').first().click();
-        await page.locator('#add-filter-field').click();
-        const condition = page.locator('.filter-field-row').filter({ has: page.locator('.filter-field-attribute') }).filter({ visible: true }).last();
-        await condition.locator('.filter-field-attribute .rw-dropdownlist').click();
-        await page.locator('.rw-list-option').filter({ visible: true }).filter({ hasText: /^name$/ }).click();
-        await condition.locator('.filter-field-operator .rw-dropdownlist').click();
-        await page.locator('.rw-list-option').filter({ visible: true }).filter({ hasText: /^isNull$/ }).click();
-        await page.locator('button:has(.glyphicon-ok)').filter({ visible: true }).first().click();
-        await expect(items(preview(page))).toHaveCount(1, { timeout: 20000 });
-        await connectToLayer(page);
-        const widget = await saveFilter(page, 'E2E defined filter');
+        let widget;
+
+        await test.step('The filter widget has a defined filter matching none of the conditions "name is null"', async() => {
+            await openMapViewer(page, map.id);
+            await openLayersDrawer(page);
+            await selectLayerNode(page, FIXTURE_LAYER_TITLE);
+            await layerToolbarButton(page, 'widgets').click();
+            await page.getByText('Filter selector', { exact: true }).first().click();
+            await selectComboByLabel(page, 'Data Source', 'User Defined');
+            await selectComboByLabel(page, 'Type', 'Filter list');
+            await page.getByText('Filters', { exact: true }).locator('xpath=following::button[.//*[contains(@class,"glyphicon-plus")]][1]').click();
+            await page.locator('tr, [class*=row]').filter({ hasText: 'Defined filter1' }).locator('button:has(.glyphicon-filter)').first().click();
+            await page.locator('#add-filter-field').click();
+            const condition = page.locator('.filter-field-row').filter({ has: page.locator('.filter-field-attribute') }).filter({ visible: true }).last();
+            await condition.locator('.filter-field-attribute .rw-dropdownlist').click();
+            await page.locator('.rw-list-option').filter({ visible: true }).filter({ hasText: /^name$/ }).click();
+            await condition.locator('.filter-field-operator .rw-dropdownlist').click();
+            await page.locator('.rw-list-option').filter({ visible: true }).filter({ hasText: /^isNull$/ }).click();
+            // The group logic reads "Match <any|all|none> of the following conditions".
+            const logic = page.locator('.filter-logic-header .mapstore-string-select').filter({ visible: true }).first();
+            await logic.click();
+            await logic.locator('.m-options li').filter({ hasText: /^none$/ }).click();
+            await expect(logic.locator('strong')).toHaveText('none');
+            await page.locator('button:has(.glyphicon-ok)').filter({ visible: true }).first().click();
+            await expect(items(preview(page))).toHaveCount(1, { timeout: 20000 });
+            await connectToLayer(page);
+            widget = await saveFilter(page, 'E2E defined filter');
+        });
 
         const table = async() => {
             await openLayersDrawer(page);
@@ -224,33 +262,68 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
             await expect(box).toBeChecked({ checked });
             await widget.locator('.glyphicon-resize-small').first().click();
         };
+        /** The next WFS query of the attribute table, and whether it holds the negated isNull filter. */
+        const nextQuery = () => page.waitForRequest((r) => /<wfs:GetFeature/.test(r.postData() ?? ''))
+            .then((r) => /<ogc:Not>[\s\S]*<ogc:PropertyName>name<\/ogc:PropertyName>[\s\S]*<\/ogc:Not>/.test(r.postData()) && /isNull|PropertyIsNull/.test(r.postData()));
 
-        await test.step('With the filter on, the table asks the features with no name: none', async() => {
+        await test.step('With the filter on, the attribute table lists every feature', async() => {
             await toggleFilter(true);
-            // The filter reaches the WFS query as the isNull function.
-            const query = page.waitForRequest((r) => /<wfs:GetFeature/.test(r.postData() ?? '') && /<ogc:Function name="isNull">/.test(r.postData()));
+            const filtered = nextQuery();
             await table();
-            await query;
-            await expect(page.getByText('No Features Available')).toBeVisible({ timeout: 30000 });
+            expect(await filtered).toBe(true);
+            await expect(page.locator('.feature-grid-container .react-grid-Row')).toHaveCount(FIXTURE_FEATURES.length, { timeout: 30000 });
+            await expect(page.getByText('No Features Available')).toHaveCount(0);
             await closeTable();
         });
 
-        await test.step('With the filter off, the table lists every feature', async() => {
+        await test.step('With the filter off, the attribute table still lists every feature', async() => {
             await toggleFilter(false);
+            const filtered = nextQuery();
             await table();
-            await expect(page.locator('.react-grid-Row')).toHaveCount(FIXTURE_FEATURES.length, { timeout: 30000 });
+            expect(await filtered).toBe(false);
+            await expect(page.locator('.feature-grid-container .react-grid-Row')).toHaveCount(FIXTURE_FEATURES.length, { timeout: 30000 });
         });
     });
 
     test('A filter without targets warns about it', fromScenario('Maps/TOC/Widget — Target message option on Filter Widget (@GH-11871)'), async({ page, data }) => {
-        await newCityFilter(page, data);
-        await page.getByText('Layout', { exact: true }).click();
-        await expect(layoutOption(page, 'No target message')).toBeChecked();
-        const widget = await saveFilter(page, 'E2E unconnected filter');
-        const warning = widget.locator('.glyphicon-warning-sign, .text-warning, [class*=warning]').first();
-        await expect(warning).toBeVisible();
-        await warning.hover();
-        await expect(page.getByText(/No target connected/)).toBeVisible();
+        let widget;
+        const warning = () => widget.locator('.glyphicon-warning-sign');
+
+        await test.step('The No target message option is on by default', async() => {
+            await newCityFilter(page, data, fixtureLayer({ style: CLASSIFIED_STYLE }));
+            await page.getByText('Layout', { exact: true }).click();
+            await expect(layoutOption(page, 'No target message')).toBeChecked();
+        });
+
+        await test.step('Saved without targets, the filter shows a warning about it', async() => {
+            widget = await saveFilter(page, 'E2E unconnected filter');
+            await expect(warning()).toHaveCount(1);
+            await warning().hover();
+            await expect(page.getByRole('tooltip').or(page.locator('.popover')).filter({ visible: true }))
+                .toHaveText('No target connected. Use the connections panel to connect the filter to layers or widgets.');
+        });
+
+        await test.step('Edited and connected to the layer, the filter has no warning and filters the map', async() => {
+            await widget.locator('button:has(.glyphicon-option-vertical)').click();
+            await page.getByRole('menuitem', { name: 'Edit' }).click();
+            await connectToLayer(page);
+            widget = await saveFilter(page, 'E2E unconnected filter');
+            await expect(warning()).toHaveCount(0);
+            await expect.poll(() => citySymbols(page, CITY_COLOR), { timeout: 20000 }).toBe(FIXTURE_FEATURES.length - 1);
+            const filter = nextFilter(page);
+            await items(widget).filter({ hasText: 'Roma' }).click();
+            expect(await filter).toBe(`("name"='Roma')`);
+            await expectOnlyRome(page);
+        });
+
+        await test.step('With the connected layer hidden, the warning says no target is visible', async() => {
+            await openLayersDrawer(page);
+            await page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('.ms-visibility-check').click();
+            await expect(warning()).toHaveCount(1);
+            await warning().hover();
+            await expect(page.getByRole('tooltip').or(page.locator('.popover')).filter({ visible: true }))
+                .toHaveText('No target layer/widget for this tool is actually visible. Enable at least one target layer/widget to make the filter work.');
+        });
     });
 
     test('Force selection keeps an item selected', fromScenario('Maps/TOC/Widget — Force selection and No selection mode options on Filter Widget (@GH-11868 @GH-11984)'), async({ page, data }) => {
@@ -275,12 +348,20 @@ describeIfFeature('geoserverIntegration', 'Filter widgets', () => {
     });
 
     test('With nothing selected the filter can exclude every feature', fromScenario('Maps/TOC/Widget — Force selection and No selection mode options on Filter Widget (@GH-11868 @GH-11984)'), async({ page, data }) => {
-        await newCityFilter(page, data);
-        await selectComboByLabel(page, 'No selection mode', 'Exclude');
-        await connectToLayer(page);
-        const filter = nextFilter(page);
-        await saveFilter(page, 'E2E exclusive filter');
-        expect(await filter).toMatch(/EXCLUDE|1\s*=\s*0|false/i);
+        await test.step('A filter of the cities, connected to the layer, excludes everything with nothing selected', async() => {
+            await newCityFilter(page, data, fixtureLayer({ style: CLASSIFIED_STYLE }));
+            await expect.poll(() => citySymbols(page, CITY_COLOR), { timeout: 20000 }).toBe(FIXTURE_FEATURES.length - 1);
+            await selectComboByLabel(page, 'No selection mode', 'Exclude');
+            await connectToLayer(page);
+        });
+
+        await test.step('Saved with nothing selected, the filter empties the map', async() => {
+            const filter = nextFilter(page);
+            await saveFilter(page, 'E2E exclusive filter');
+            expect(await filter).toBe('(EXCLUDE)');
+            await expect.poll(() => citySymbols(page, CITY_COLOR), { timeout: 20000 }).toBe(0);
+            expect(await citySymbols(page, CAPITAL_COLOR)).toBe(0);
+        });
     });
 });
 
@@ -299,6 +380,13 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
         await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E target table');
         await saveWidget(page);
         await expect(page.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
+    }
+
+    /** Connects the filter being built to the table of addTable, in the Interactions tab. */
+    async function connectToTable(page) {
+        await page.getByText('Interactions', { exact: true }).click();
+        const target = page.getByText('E2E target table').locator('xpath=ancestor::*[.//button][1]');
+        await target.locator('button').last().click();
     }
 
     /** Starts a filter selector on the city names of the fixture layer. */
@@ -361,26 +449,64 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
 
     test('A filter selector without targets warns in a dashboard', fromScenario('Dashboard/Widget — Target message option on Filter Widget in dashboard'), async({ page, data }) => {
         const dashboard = await data.dashboard();
+        let widget;
+        const warning = () => widget.locator('.glyphicon-warning-sign');
 
-        await openDashboard(page, dashboard.id);
-        await newDashboardCityFilter(page);
-        const widget = await saveFilter(page, 'E2E lonely filter');
-        await widget.locator('[class*=warning]').first().hover();
-        await expect(page.getByText(/No target connected/)).toBeVisible();
+        await test.step('The No target message option is on by default', async() => {
+            await openDashboard(page, dashboard.id);
+            await newDashboardCityFilter(page);
+            await page.getByText('Layout', { exact: true }).click();
+            await expect(layoutOption(page, 'No target message')).toBeChecked();
+        });
+
+        await test.step('Saved without targets, the filter shows a warning about it', async() => {
+            widget = await saveFilter(page, 'E2E lonely filter');
+            await expect(warning()).toHaveCount(1);
+            await warning().hover();
+            await expect(page.getByRole('tooltip').or(page.locator('.popover')).filter({ visible: true }))
+                .toHaveText('No target connected. Use the connections panel to connect the filter to layers or widgets.');
+        });
+
+        await test.step('Edited and connected to a table, the filter has no warning and filters the table', async() => {
+            await addTable(page);
+            await widget.locator('button:has(.glyphicon-option-vertical)').click();
+            await page.getByRole('menuitem', { name: 'Edit' }).click();
+            await connectToTable(page);
+            widget = await saveFilter(page, 'E2E lonely filter');
+            await expect(warning()).toHaveCount(0);
+            await items(widget).filter({ hasText: 'Roma' }).click();
+            await expect(page.getByText('1 Item', { exact: true })).toBeVisible({ timeout: 30000 });
+        });
     });
 
     test('Force selection works in a dashboard filter', fromScenario('Dashboard/Widget — Force selection and No selection mode options on Filter Widget in dashboard'), async({ page, data }) => {
         const dashboard = await data.dashboard();
 
         await openDashboard(page, dashboard.id);
+        await addTable(page);
         await newDashboardCityFilter(page);
-        await page.getByText('Layout', { exact: true }).click();
-        await layoutOption(page, 'Force Selection').evaluate((input) => input.click());
-        await expect(page.getByText('Clear', { exact: true })).toHaveCount(0);
-        await items(preview(page)).filter({ hasText: 'Genova' }).click();
-        const widget = await saveFilter(page, 'E2E forced dashboard filter');
-        const checked = widget.locator('.ms-filter-checkbox-list-items label').filter({ has: page.locator('input:checked') });
-        await expect(checked).toHaveText('Genova');
+
+        await test.step('With Force Selection only Select All is offered, and a warning asks for an item', async() => {
+            await page.getByText('Layout', { exact: true }).click();
+            await layoutOption(page, 'Force Selection').evaluate((input) => input.click());
+            const selectAll = page.getByText('Select All', { exact: true }).first();
+            await expect(selectAll).toBeVisible();
+            await expect(page.getByText('Clear', { exact: true })).toHaveCount(0);
+            // The warning icon sits before Select All in the header of the preview.
+            const box = await selectAll.boundingBox();
+            await page.mouse.move(box.x - 22, box.y + box.height / 2);
+            await expect(page.getByText('When force selection is enabled, at least one item must be selected', { exact: true })).toBeVisible();
+        });
+
+        await test.step('Genova, selected and connected to the table, is the only city of the table', async() => {
+            await items(preview(page)).filter({ hasText: 'Genova' }).click();
+            await connectToTable(page);
+            const widget = await saveFilter(page, 'E2E forced dashboard filter');
+            const checked = widget.locator('.ms-filter-checkbox-list-items label').filter({ has: page.locator('input:checked') });
+            await expect(checked).toHaveText('Genova');
+            await expect(page.getByText('1 Item', { exact: true })).toBeVisible({ timeout: 30000 });
+            await expect(page.locator('.mapstore-widget-card .react-grid-Row')).toHaveText([/Genova/]);
+        });
     });
 });
 
