@@ -91,7 +91,7 @@ Keep `tomcat.port`, `tomcat.version`, `backend.debug.args`, `cargo.version`, `ma
     </dependencyManagement>
 ```
 
-If your project manages libraries of its own there, keep those entries after the import and remove only the ones MapStore already manages (Jackson, Guava, `jsr305`, Spring, Log4j, ...).
+If your project manages libraries of its own there, keep those entries after the import and remove only the ones MapStore already manages (Jackson, Guava, `jsr305`, Spring, Log4j, ...). Keep also the entries where the project uses a different version on purpose, for instance `slf4j-api` 2 where MapStore uses 1.7: without the entry the project gets MapStore's version.
 
 **1.4** Add the repository where MapStore's root `pom.xml` is published, if the file does not have it:
 
@@ -179,7 +179,7 @@ If your project manages libraries of its own there, keep those entries after the
                  </overlays>
 ```
 
-**2.4** If the plugin has a `<packagingExcludes>` block, remove from it the entries under `WEB-INF/lib/`. Keep any other entry, for instance a configuration file under `WEB-INF/classes/`.
+**2.4** If the plugin has a `<packagingExcludes>` block, remove from it the entries under `WEB-INF/lib/`. Keep any other entry, for instance a configuration file under `WEB-INF/classes/`. If an entry under `WEB-INF/lib/` was there to keep a library out of the WAR on purpose, and not to drop a duplicate, replace it with a Maven `<exclusion>` as described below.
 
 **2.5** Paths to MapStore's sources change from `MapStore2/java/...` to `MapStore2/backend/...`, for instance the printing resources:
 
