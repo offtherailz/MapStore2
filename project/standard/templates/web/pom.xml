@@ -16,31 +16,21 @@
     <dependency>
         <groupId>it.geosolutions.mapstore</groupId>
         <artifactId>mapstore-services</artifactId>
-        <version>${mapstore.version}</version>
     </dependency>
-     <!-- Jackson BOM (for to receive same version of jackson from print-lib)-->
+    <!--
+        MapStore's webapp: the WAR is overlaid for its classes and resources (GeoStore and the
+        HTTP proxy included), its POM brings the libraries, resolved by Maven.
+    -->
     <dependency>
-        <groupId>com.fasterxml.jackson</groupId>
-        <artifactId>jackson-bom</artifactId>
-        <version>${jackson.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-    </dependency>
-    <!-- ================================================================ -->
-    <!-- GeoStore modules -->
-    <!-- ================================================================ -->
-    <dependency>
-      <groupId>it.geosolutions.geostore</groupId>
-      <artifactId>geostore-webapp</artifactId>
-      <version>${mapstore.version}</version>
+      <groupId>it.geosolutions.mapstore</groupId>
+      <artifactId>mapstore-webapp</artifactId>
       <type>war</type>
       <scope>runtime</scope>
     </dependency>
     <dependency>
-      <groupId>it.geosolutions.proxy</groupId>
-      <artifactId>http_proxy</artifactId>
-      <version>${mapstore.version}</version>
-      <type>war</type>
+      <groupId>it.geosolutions.mapstore</groupId>
+      <artifactId>mapstore-webapp</artifactId>
+      <type>pom</type>
       <scope>runtime</scope>
     </dependency>
     <!-- JUnit -->
@@ -48,20 +38,17 @@
       <groupId>junit</groupId>
       <artifactId>junit</artifactId>
       <scope>test</scope>
-      <version>${junit.version}</version>
     </dependency>
     <!--  mockito -->
     <dependency>
       <groupId>org.mockito</groupId>
       <artifactId>mockito-core</artifactId>
-      <version>${mockito-core.version}</version>
       <scope>test</scope>
     </dependency>
     <!-- servlet (provided by the servlet container, never packaged in the WAR) -->
     <dependency>
         <groupId>jakarta.servlet</groupId>
         <artifactId>jakarta.servlet-api</artifactId>
-        <version>${jakarta.servlet-api.version}</version>
         <scope>provided</scope>
     </dependency>
   </dependencies>
@@ -372,45 +359,12 @@
             <artifactId>maven-war-plugin</artifactId>
             <version>${maven-war-plugin.version}</version>
             <configuration>
-                <!--
-                    Overlays copy their WEB-INF/lib as they are, so a library also coming from
-                    mapstore-services would end up twice in the WAR, in two versions. Drop the overlay
-                    copy of those libraries and keep the version brought by mapstore-services.
-                -->
                 <overlays>
                     <overlay>
-                        <groupId>it.geosolutions.geostore</groupId>
-                        <artifactId>geostore-webapp</artifactId>
+                        <groupId>it.geosolutions.mapstore</groupId>
+                        <artifactId>mapstore-webapp</artifactId>
                         <excludes>
-                            <exclude>WEB-INF/lib/commons-io-*.jar</exclude>
-                            <exclude>WEB-INF/lib/jackson-annotations-*.jar</exclude>
-                            <exclude>WEB-INF/lib/jackson-core-*.jar</exclude>
-                            <exclude>WEB-INF/lib/jackson-databind-*.jar</exclude>
-                            <exclude>WEB-INF/lib/log4j-api-*.jar</exclude>
-                            <exclude>WEB-INF/lib/log4j-core-*.jar</exclude>
-                            <exclude>WEB-INF/lib/log4j-slf4j-impl-*.jar</exclude>
-                            <exclude>WEB-INF/lib/slf4j-api-*.jar</exclude>
-                            <!-- the versions required by Spring Security -->
-                            <exclude>WEB-INF/lib/micrometer-commons-*.jar</exclude>
-                            <exclude>WEB-INF/lib/micrometer-observation-*.jar</exclude>
-                            <!-- legacy asm:asm, same packages as org.ow2.asm:asm 9.x shipped next to it -->
-                            <exclude>WEB-INF/lib/asm-2.*.jar</exclude>
-                        </excludes>
-                    </overlay>
-                    <overlay>
-                        <groupId>it.geosolutions.proxy</groupId>
-                        <artifactId>http_proxy</artifactId>
-                        <excludes>
-                            <exclude>WEB-INF/lib/commons-io-*.jar</exclude>
-                            <exclude>WEB-INF/lib/log4j-api-*.jar</exclude>
-                            <exclude>WEB-INF/lib/log4j-core-*.jar</exclude>
-                            <!-- SLF4J 2 binding: MapStore and GeoStore use SLF4J 1.7 with log4j-slf4j-impl -->
-                            <exclude>WEB-INF/lib/log4j-slf4j2-impl-*.jar</exclude>
-                            <exclude>WEB-INF/lib/slf4j-api-*.jar</exclude>
-                            <!-- not used by the proxy, GeoStore ships its own -->
-                            <exclude>WEB-INF/lib/commons-codec-*.jar</exclude>
-                            <!-- embedded server of the proxy standalone launcher, not used in a webapp -->
-                            <exclude>WEB-INF/lib/jetty-*.jar</exclude>
+                            <exclude>WEB-INF/lib/*</exclude>
                         </excludes>
                     </overlay>
                 </overlays>
@@ -501,41 +455,11 @@
                     </plugin>
                 </plugins>
             </build>
-            <dependencyManagement>
-                <dependencies>
-                    <!-- JUnit -->
-                    <dependency>
-                        <groupId>junit</groupId>
-                        <artifactId>junit</artifactId>
-                        <scope>test</scope>
-                        <version>${junit.version}</version>
-                    </dependency>
-                    <!--  mockito -->
-                    <dependency>
-                        <groupId>org.mockito</groupId>
-                        <artifactId>mockito-core</artifactId>
-                        <version>${mockito-core.version}</version>
-                    </dependency>
-                    <!-- servlet -->
-                    <dependency>
-                        <groupId>jakarta.servlet</groupId>
-                        <artifactId>jakarta.servlet-api</artifactId>
-                        <version>${jakarta.servlet-api.version}</version>
-                        <scope>provided</scope>
-                    </dependency>
-                    <dependency>
-                        <groupId>jakarta.xml.ws</groupId>
-                        <artifactId>jakarta.xml.ws-api</artifactId>
-                        <version>${jaxws-api.version}</version>
-                    </dependency>
-                </dependencies>
-            </dependencyManagement>
             <dependencies>
                 <!-- mapfish-print: drop what the WAR already ships from mapstore-services, GeoStore and http_proxy -->
                 <dependency>
                     <groupId>org.mapfish.print</groupId>
                     <artifactId>print-lib</artifactId>
-                    <version>${print-lib.version}</version>
                     <exclusions>
                         <exclusion>
                             <groupId>com.fasterxml.jackson.core</groupId>
