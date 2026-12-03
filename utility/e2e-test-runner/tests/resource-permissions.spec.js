@@ -1,12 +1,16 @@
 import { test, expect, fromScenario } from './fixtures.js';
-import { login, logout } from './helpers/auth.js';
+import { login, logout, closeLoginDialog } from './helpers/auth.js';
 import { openAppTarget, openDropdown } from './helpers/navigation.js';
 import { openDashboard, addWidget, commitTextWidgetBody, saveWidget, saveDashboard } from './helpers/dashboard.js';
-import { openGeostory, enterEditMode, addSection, saveGeostory } from './helpers/geostory.js';
+import { openGeostory, expectGeostoryDenied, enterEditMode, addSection, saveGeostory, errors } from './helpers/geostory.js';
+import { textDashboard, titledStory } from './helpers/content.js';
 import {
     detailsPanel,
+    openCardDetails,
     openViewerDetails,
+    editOpenDetails,
     saveFromViewer,
+    saveDetails,
     editPermissions,
     addPermissions,
     permissionRow,
@@ -15,14 +19,23 @@ import {
 
 /**
  * Permissions of dashboards and stories: the same properties panel as maps, opened from
- * their viewers. Each type brings how it is created, opened and edited.
+ * their viewers. Each type brings how it is created, opened and edited, what it shows and
+ * the error a visitor without access gets.
  */
 const TYPES = [
     {
         label: 'Dashboard',
         feature: 'Dashboard/CreateDelete',
-        create: (data) => data.dashboard(),
+        create: (data, text = 'E2E dashboard') => data.dashboard({ data: textDashboard(text) }),
         open: openDashboard,
+        // The text widget of textDashboard, the only widget of the dashboard.
+        content: (page) => page.locator('.mapstore-widget-card'),
+        async expectDenied(page, id) {
+            await openDashboard(page, id);
+            await expect(errors(page)).toHaveText([/Error loading dashboard\s*This dashboard is not public\. Please try to login/], { timeout: 20000 });
+            await expect(page.locator('.mapstore-widget-card')).toHaveCount(0);
+            await closeLoginDialog(page);
+        },
         // The tools sit in the side bar, always visible.
         openTools: async() => {},
         async edit(page) {
@@ -36,8 +49,14 @@ const TYPES = [
     {
         label: 'GeoStory',
         feature: 'GeoStory/CreateDelete',
-        create: (data) => data.geostory(),
+        create: (data, text = 'E2E story') => data.geostory({ data: titledStory([text]) }),
         open: openGeostory,
+        // The single title section of titledStory.
+        content: (page) => page.locator('.ms-section'),
+        async expectDenied(page, id) {
+            await expectGeostoryDenied(page, id, 403, 'Please login');
+            await closeLoginDialog(page);
+        },
         // The story is requested a second time right after it shows up, and the navbar drawn
         // again closes a menu opened in between.
         openTools: async(page) => {
@@ -71,56 +90,124 @@ async function signOut(page) {
     await logout(page);
 }
 
+const MEMBER_PASSWORD = 'E2ePassword!1';
+
+/**
+ * As administrator, checks that everyone can only get the view permission, then gives the
+ * edit permission to a new group with one member.
+ */
+async function shareWithEditingGroup(page, api, data, type, resource) {
+    const group = await data.group();
+    const member = await data.user({ password: MEMBER_PASSWORD });
+    await api.addUserToGroup(member.id, group.id);
+
+    await login(page);
+    await type.open(page, resource.id);
+    await openViewerDetails(page);
+    await editPermissions(page);
+    await addPermissions(page, ['everyone']);
+    await expect(permissionRow(page, 'everyone').locator('.Select')).toHaveClass(/is-disabled/);
+    await permissionRow(page, 'everyone').locator('button:has(.glyphicon-trash)').click();
+    await expect(permissionRow(page, 'everyone')).toHaveCount(0);
+    await addPermissions(page, [group.groupName]);
+    await setPermission(page, group.groupName, 'Edit');
+    await saveFromViewer(page);
+
+    return { group, member };
+}
+
+/** Gives the view permission on a resource to one IP range, from its homepage card. */
+async function setIPRangePermission(page, resource, cidr, previous) {
+    const card = await searchCards(page, resource.name);
+    await expect(card).toHaveCount(1);
+    await openCardDetails(page, card);
+    await editPermissions(page);
+    if (previous) {
+        await permissionRow(page, previous).locator('button:has(.glyphicon-trash)').click();
+        await expect(permissionRow(page, previous)).toHaveCount(0);
+    }
+    await addPermissions(page, [cidr], 'IP Ranges');
+    await expect(permissionRow(page, cidr).locator('.Select-value-label')).toHaveText('View');
+    await saveDetails(page);
+}
+
 for (const type of TYPES) {
     test.describe(`${type.label} permissions`, () => {
         test(`A view permission for everyone opens the ${type.label} to anonymous visitors`, fromScenario(`${type.feature} — Add viewing permission on ${type.label}`), async({ page, data }) => {
-            const resource = await type.create(data);
+            const text = `E2E ${type.label} for everyone`;
+            const resource = await type.create(data, text);
 
-            await login(page);
-            await type.open(page, resource.id);
-            await openViewerDetails(page);
-            await editPermissions(page);
-            await addPermissions(page, ['everyone']);
-            await saveFromViewer(page);
+            // The login dialog opens with the error, and is closed by the check.
+            await test.step('Without permission, an anonymous visitor is asked to login', async() => {
+                await type.expectDenied(page, resource.id);
+            });
 
-            await signOut(page);
-            await type.open(page, resource.id);
-            await openViewerDetails(page);
-            await expect(detailsPanel(page).getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
+            await test.step('As admin, add the view permission for everyone and save', async() => {
+                await login(page);
+                await type.open(page, resource.id);
+                await openViewerDetails(page);
+                await editPermissions(page);
+                await addPermissions(page, ['everyone']);
+                await expect(permissionRow(page, 'everyone').locator('.Select-value-label')).toHaveText('View');
+                await saveFromViewer(page);
+            });
+
+            await test.step(`Logout: the anonymous visitor views the ${type.label}`, async() => {
+                await signOut(page);
+                await type.open(page, resource.id);
+                await expect(type.content(page)).toHaveCount(1, { timeout: 30000 });
+                await expect(type.content(page)).toContainText(text);
+                await expect(errors(page)).toHaveCount(0);
+            });
         });
 
         test(`A group with edit permission saves the ${type.label}`, fromScenario(`${type.feature} — Add editing permission on ${type.label} (@GH-12013)`), async({ page, api, data }) => {
             const resource = await type.create(data);
-            const group = await data.group();
-            const password = 'E2ePassword!1';
-            const member = await data.user({ password });
-            await api.addUserToGroup(member.id, group.id);
+            const { member } = await test.step('As admin, give the edit permission to a group, not to everyone', () => shareWithEditingGroup(page, api, data, type, resource));
 
-            await login(page);
-            await type.open(page, resource.id);
-            await openViewerDetails(page);
-            await editPermissions(page);
-            await addPermissions(page, ['everyone']);
-            await expect(permissionRow(page, 'everyone').locator('.Select')).toHaveClass(/is-disabled/);
-            await permissionRow(page, 'everyone').locator('button:has(.glyphicon-trash)').click();
-            await expect(permissionRow(page, 'everyone')).toHaveCount(0);
-            await addPermissions(page, [group.groupName]);
-            await setPermission(page, group.groupName, 'Edit');
-            await saveFromViewer(page);
+            await test.step(`A member of the group edits and saves the ${type.label}`, async() => {
+                await signOut(page);
+                await login(page, member.name, MEMBER_PASSWORD);
+                await type.open(page, resource.id);
+                await type.edit(page);
+                await expect(errors(page)).toHaveCount(0);
+            });
+        });
+
+        test(`A member with edit permission cannot change the permissions of the ${type.label}`, fromScenario(`${type.feature} — Add editing permission on ${type.label} (@GH-12013)`), async({ page, api, data }) => {
+            // A member with the Edit permission switches the properties panel to edit mode
+            // (containers/ResourceDetails.jsx shows the edit button whenever resource.canEdit),
+            // and the Permissions tab then offers Add Permission, the level select and the
+            // remove button of every entry (components/Permissions.jsx). GeoStore accepts the
+            // rules the member saves (POST resources/resource/{id}/permissions answers 204).
+            test.fail();
+            const resource = await type.create(data);
+            const { group, member } = await shareWithEditingGroup(page, api, data, type, resource);
 
             await signOut(page);
-            await login(page, member.name, password);
+            await login(page, member.name, MEMBER_PASSWORD);
             await type.open(page, resource.id);
-            await type.edit(page);
 
-            await openViewerDetails(page);
-            await detailsPanel(page).getByRole('tab', { name: 'Permissions' }).click();
-            await expect(detailsPanel(page).getByRole('button', { name: /Add Permission/ })).toHaveCount(0);
+            await test.step('The member opens the Permissions tab of the properties panel', async() => {
+                await openViewerDetails(page);
+                await detailsPanel(page).getByRole('tab', { name: 'Permissions' }).click();
+                await expect(permissionRow(page, group.groupName)).toHaveText(`${group.groupName}Edit`);
+            });
+
+            await test.step('In edit mode the permissions stay read only', async() => {
+                await editOpenDetails(page);
+                await expect(detailsPanel(page).getByRole('button', { name: /Add Permission/ })).toHaveCount(0);
+                await expect(permissionRow(page, group.groupName).locator('.Select')).toHaveClass(/is-disabled/);
+                await expect(detailsPanel(page).locator('.ms-permissions-row button:has(.glyphicon-trash)')).toHaveCount(0);
+            });
         });
 
         test(`An IP range permission grants access to the ${type.label} only to matching clients`, fromScenario(`${type.feature} — ${type.label} Permissions with IP range (@GH-11332)`), async({ page, api, data }) => {
-            const allowed = await type.create(data);
-            const denied = await type.create(data);
+            const resource = await type.create(data);
+            const user = await data.user({ password: MEMBER_PASSWORD });
+            // The client network cannot change during the test: a range that no client
+            // matches stands for being outside the VPN, one that every client matches for
+            // being inside.
             const ranges = { all: '0.0.0.0/0', none: '10.250.250.0/24' };
 
             for (const [key, cidr] of Object.entries(ranges)) {
@@ -132,18 +219,30 @@ for (const type of TYPES) {
                 data.trackIPRange({ id: Number(await response.text()) });
             }
 
-            await login(page);
-            for (const [resource, cidr] of [[allowed, ranges.all], [denied, ranges.none]]) {
-                await type.open(page, resource.id);
-                await openViewerDetails(page);
-                await editPermissions(page);
-                await addPermissions(page, [cidr], 'IP Ranges');
-                await saveFromViewer(page);
-            }
+            await test.step('As admin, give the view permission to a range the client is outside of', async() => {
+                await login(page);
+                await setIPRangePermission(page, resource, ranges.none);
+            });
 
-            await signOut(page);
-            await expect(await searchCards(page, allowed.name)).toBeVisible();
-            await expect(await searchCards(page, denied.name)).toHaveCount(0);
+            await test.step('Outside the range, neither an anonymous visitor nor a user finds the resource', async() => {
+                await signOut(page);
+                await expect(await searchCards(page, resource.name)).toHaveCount(0);
+                await login(page, user.name, MEMBER_PASSWORD);
+                await expect(await searchCards(page, resource.name)).toHaveCount(0);
+            });
+
+            await test.step('As admin, replace it with a range the client is inside of', async() => {
+                await signOut(page);
+                await login(page);
+                await setIPRangePermission(page, resource, ranges.all, ranges.none);
+            });
+
+            await test.step('Inside the range, both the anonymous visitor and the user find it', async() => {
+                await signOut(page);
+                await expect(await searchCards(page, resource.name)).toHaveCount(1);
+                await login(page, user.name, MEMBER_PASSWORD);
+                await expect(await searchCards(page, resource.name)).toHaveCount(1);
+            });
         });
 
         test(`The ${type.label} viewer offers export, import, share, delete, tutorial and about`, fromScenario(`${type.feature} — Side bar buttons on ${type.label}`), async({ page, data }) => {

@@ -5,28 +5,70 @@
  */
 
 import { expect } from '@playwright/test';
-import { openAppTarget } from './navigation.js';
+import { resolveAppUrl } from './navigation.js';
+
+/** Response of the request that reads the data of a story. */
+function storyDataResponse(page, id) {
+    const url = new RegExp(`/rest/geostore/data/${id}$`);
+
+    return page.waitForResponse((response) => url.test(response.url()) && response.request().method() === 'GET');
+}
+
+/** Error notifications and alerts shown on the page. */
+function errors(page) {
+    return page.locator('.notification-error, .alert-danger').filter({ visible: true });
+}
 
 /**
+ * Loads the application on a story and waits for its data.
+ *
+ * The story page is a hash route of the application: reached from another page of the
+ * application it does not reload it, and a story opened again on the same URL is not
+ * read again. A story reached that way is also read a second time, half a second after a
+ * login (epics/geostory.js reloadGeoStoryOnLoginLogout), which replaces the edits made in
+ * between. The application is therefore always loaded from a blank page.
+ */
+async function navigateToStory(page, id) {
+    const response = storyDataResponse(page, id);
+    await page.goto('about:blank');
+    await page.goto(resolveAppUrl(`#/geostory/${id}`));
+
+    return response;
+}
+
+/**
+ * Opens a story and waits until it is loaded.
+ *
+ * A story that cannot be read shows the same empty state as an empty story, so the
+ * story is loaded only once its data were read without error; it is ready to be edited
+ * once it shows its sections, or the empty state when it has none.
+ *
  * @param {import('@playwright/test').Page} page
  * @param {number} id resource id of a GEOSTORY
  */
 async function openGeostory(page, id) {
-    await openAppTarget(page, `#/geostory/${id}`);
+    const response = await navigateToStory(page, id);
+    expect(response.status(), `status of the data of story ${id}`).toBe(200);
     await expect(page.locator('.ms-brand-navbar')).toBeVisible({ timeout: 30000 });
-    // Edits made before the story is loaded are replaced by it: the story is ready once
-    // it shows its sections, or the empty state when it has none.
     await expect(page.getByText('This story is empty').or(page.locator('.ms-section')).first()).toBeVisible({ timeout: 30000 });
 }
 
 /**
- * Switches a story from view mode to edit mode. The edit mode loads the story again:
- * edits made before that load ends are replaced by it.
+ * Opens a story the current visitor cannot read and checks the error it gets.
+ *
+ * @param {number} status HTTP status of the data of the story
+ * @param {string} message message of the error notification
  */
+async function expectGeostoryDenied(page, id, status, message) {
+    const response = await navigateToStory(page, id);
+    expect(response.status(), `status of the data of story ${id}`).toBe(status);
+    await expect(errors(page)).toHaveText([new RegExp(`Error\\s*${message}`)], { timeout: 20000 });
+    await expect(page.locator('.ms-section')).toHaveCount(0);
+}
+
+/** Switches a story opened with openGeostory from view mode to edit mode. */
 async function enterEditMode(page) {
-    const reloaded = page.waitForResponse((r) => /\/rest\/geostore\/data\/\d+/.test(r.url()));
     await page.locator('button:has(.glyphicon-pencil)').first().click();
-    await reloaded;
     await expect(page.locator('button:has(.glyphicon-plus)').first()).toBeVisible({ timeout: 15000 });
 }
 
@@ -60,4 +102,4 @@ async function saveGeostory(page) {
     await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
 }
 
-export { openGeostory, enterEditMode, addSection, saveGeostory };
+export { openGeostory, expectGeostoryDenied, errors, enterEditMode, addSection, saveGeostory };

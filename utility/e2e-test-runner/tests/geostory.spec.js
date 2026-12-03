@@ -1,20 +1,25 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { openGeostory, enterEditMode, addSection, saveGeostory } from './helpers/geostory.js';
+import { openGeostory, enterEditMode, addSection, saveGeostory, errors } from './helpers/geostory.js';
+import { detailsPanel, openViewerDetails, editOpenDetails, saveFromViewer } from './helpers/details.js';
 
 /**
- * Replaces the text of a content editor of the story. A new section mounts its editor
- * again right after it appears, losing what was typed: the text is typed again until the
- * editor holds it.
+ * Writes the text content of an empty section: a click on its placeholder opens the text
+ * editor. The click that closes the editor of another content is not passed to the
+ * placeholder, so it is repeated until the editor opens. The editor commits the text to
+ * the story when it loses the focus, e.g. on the next click.
+ *
+ * @param {import('@playwright/test').Locator} section
  */
-async function writeContent(page, editor, text) {
+async function writeContent(section, text) {
+    const editor = section.locator('.public-DraftEditor-content');
     await expect(async() => {
-        await editor.click({ timeout: 2000 });
-        await page.keyboard.press('ControlOrMeta+a');
-        await editor.pressSequentially(text, { delay: 20 });
-        await expect(editor).toContainText(text, { timeout: 2000 });
-    }).toPass({ timeout: 30000 });
+        await section.locator('.ms-text-placeholder').click({ timeout: 2000 });
+        await expect(editor).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20000 });
+    await editor.pressSequentially(text, { delay: 20 });
+    await expect(editor).toHaveText(text);
 }
 
 test.describe('GeoStory', () => {
@@ -40,19 +45,19 @@ test.describe('GeoStory', () => {
 
         await test.step('Add a title section and write into it', async() => {
             await addSection(page, 'title');
-
-            await writeContent(page, page.locator('[contenteditable="true"]').first(), sectionTitle);
+            await writeContent(page.locator('.ms-section').first(), sectionTitle);
         });
 
         await test.step('Save the story and reload it', async() => {
             await saveGeostory(page);
             await openGeostory(page, story.id);
-            await expect(page.getByText(sectionTitle)).toBeVisible({ timeout: 20000 });
+            await expect(page.locator('.ms-section')).toHaveText([sectionTitle]);
         });
     });
 
     test('Admin can create and delete a geostory from the homepage', fromScenario('GeoStory/CreateDelete — Create a GeoStory', 'GeoStory/CreateDelete — Delete a GeoStory'), async({ page, api, data }) => {
         const storyName = data.name('geostory');
+        const description = 'Geostory described by the E2E suite';
 
         await test.step('Create a geostory', async() => {
             await page.getByRole('button', { name: 'Add Resource' }).click();
@@ -60,7 +65,7 @@ test.describe('GeoStory', () => {
             await expect(page.locator('.ms-brand-navbar')).toBeVisible({ timeout: 30000 });
         });
 
-        await test.step('Save it under a unique name', async() => {
+        await test.step('Save as, enter a unique name and save', async() => {
             await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-open), '
                 + '.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
             await page.getByRole('textbox').fill(storyName);
@@ -74,7 +79,24 @@ test.describe('GeoStory', () => {
             data.track({ id: resource.id, name: storyName, category: 'GEOSTORY' });
         });
 
-        await test.step('It shows on the homepage and can be deleted', async() => {
+        // The Save as dialog only asks for the name: the description is entered in the
+        // properties panel of the story.
+        await test.step('Enter the description in the properties and save', async() => {
+            // The save button of the top bar is marked while there are changes to save.
+            const save = page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first();
+            await expect(save).not.toHaveClass(/ms-notification-circle/);
+            await openViewerDetails(page);
+            await editOpenDetails(page);
+            await detailsPanel(page).locator('.ms-details-info-field').filter({ hasText: 'Description' }).locator('input').fill(description);
+            await expect(save).toHaveClass(/ms-notification-circle/);
+            await saveFromViewer(page);
+            await expect(save).not.toHaveClass(/ms-notification-circle/);
+            await expect(errors(page)).toHaveCount(0);
+            const resources = await api.findResources('GEOSTORY', storyName);
+            expect(resources.map((resource) => [resource.name, resource.description])).toEqual([[storyName, description]]);
+        });
+
+        await test.step('Go back to the homepage: the new geostory is listed, and can be deleted', async() => {
             await openAppTarget(page, '#/');
             const card = page.locator('.ms-resource-card').filter({ hasText: storyName });
             await expect(card).toBeVisible({ timeout: 15000 });
@@ -106,20 +128,19 @@ test.describe('GeoStory', () => {
 
         await test.step('Write a title section', async() => {
             await addSection(page, 'title');
-            await writeContent(page, page.locator('[contenteditable="true"]').first(), titleText);
+            await writeContent(page.locator('.ms-section').first(), titleText);
         });
 
         await test.step('Write a paragraph section', async() => {
             await addSection(page, 'paragraph');
             await expect(page.getByText('Insert text here...')).toBeVisible({ timeout: 15000 });
-            await writeContent(page, page.locator('[contenteditable="true"]').last(), paragraphText);
+            await writeContent(page.locator('.ms-section').last(), paragraphText);
         });
 
         await test.step('Save, reopen and find both texts', async() => {
             await saveGeostory(page);
             await openGeostory(page, story.id);
-            await expect(page.getByText(titleText)).toBeVisible({ timeout: 20000 });
-            await expect(page.getByText(paragraphText)).toBeVisible({ timeout: 20000 });
+            await expect(page.locator('.ms-section')).toHaveText([titleText, paragraphText]);
         });
     });
 

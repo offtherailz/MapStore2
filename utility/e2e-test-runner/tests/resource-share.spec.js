@@ -16,6 +16,12 @@ const TYPES = [
         names: { link: 'Share via direct link a dashboard', embed: 'Share via Embed code a dashboard', permalink: 'Dash - Share via Permalink (@GH-9250 @GH-9335)' },
         create: (data, text) => data.dashboard({ data: textDashboard(text) }),
         open: openDashboard,
+        // The single text widget of textDashboard.
+        async expectContent(target, text) {
+            const widgets = target.locator('.mapstore-widget-card');
+            await expect(widgets).toHaveCount(1, { timeout: 30000 });
+            await expect(widgets).toContainText(text);
+        },
         openShare: (page) => page.locator('button:has(.glyphicon-share-alt)').first().click()
     },
     {
@@ -24,6 +30,12 @@ const TYPES = [
         names: { link: 'Share via direct link a gesotory', embed: 'Share via Embed code a geostory', permalink: 'Geostory - Share via Permalink (@GH-9250 @GH-9335)' },
         create: (data, text) => data.geostory({ data: titledStory([text, `${text} second`]) }),
         open: openGeostory,
+        // The two title sections of the story.
+        async expectContent(target, text) {
+            const sections = target.locator('.ms-section');
+            await expect(sections).toHaveCount(2, { timeout: 30000 });
+            await expect(sections).toHaveText([text, `${text} second`]);
+        },
         async openShare(page) {
             // The menu of the story can ignore a click while the story is still loading.
             await expect(async() => {
@@ -96,7 +108,7 @@ for (const type of TYPES) {
             try {
                 const shared = await visitor.newPage();
                 await shared.goto(link);
-                await expect(shared.getByText(text).first()).toBeVisible({ timeout: 30000 });
+                await type.expectContent(shared, text);
             } finally {
                 await visitor.close();
             }
@@ -113,35 +125,54 @@ for (const type of TYPES) {
 
             const host = await page.context().newPage();
             await host.setContent(`<!DOCTYPE html><html><body style="margin:0">${code}</body></html>`);
-            await expect(host.frameLocator('iframe').getByText(text).first()).toBeVisible({ timeout: 30000 });
+            await type.expectContent(host.frameLocator('iframe'), text);
             await host.close();
         });
 
         test(`A permalink opens the ${type.label}`, fromScenario(`${type.feature} — ${type.names.permalink}`), async({ page, api, data }) => {
             const text = `E2E permalinked ${type.label}`;
             const resource = await type.create(data, text);
+            let dialog;
+            let link;
 
-            await type.open(page, resource.id);
-            const dialog = await shareDialog(page, type);
-            await dialog.getByRole('tab', { name: 'Permalink' }).click();
-            await dialog.getByPlaceholder('Enter a title').fill(data.name('permalink'));
-            await dialog.getByPlaceholder('Enter a description').fill('Created by the E2E suite');
-            await dialog.getByRole('button', { name: 'Generate permalink' }).click();
-            await expect(dialog.getByRole('heading', { name: 'Permalink generated' })).toBeVisible({ timeout: 20000 });
-            const link = await dialog.getByRole('tabpanel', { name: 'Permalink' }).getByRole('textbox').inputValue();
+            await test.step('Open the share dialog on the Permalink tab', async() => {
+                await type.open(page, resource.id);
+                dialog = await shareDialog(page, type);
+                await dialog.getByRole('tab', { name: 'Permalink' }).click();
+            });
 
-            const [permalink] = await api.findResources('PERMALINK', link.split('/').pop());
-            if (permalink) {
+            await test.step('Enter a title and a description, generate the permalink', async() => {
+                await dialog.getByPlaceholder('Enter a title').fill(data.name('permalink'));
+                await dialog.getByPlaceholder('Enter a description').fill('Created by the E2E suite');
+                await dialog.getByRole('button', { name: 'Generate permalink' }).click();
+                await expect(dialog.getByRole('heading', { name: 'Permalink generated' })).toBeVisible({ timeout: 20000 });
+            });
+
+            await test.step('Click to copy the permalink', async() => {
+                const shown = dialog.getByRole('tabpanel', { name: 'Permalink' }).getByRole('textbox');
+                await expect(shown).toHaveValue(/\/permalink\/[^/]+$/);
+                link = await copyFrom(dialog, 'Permalink');
+                expect(link, 'copied permalink').toBe(await shown.inputValue());
+            });
+
+            await test.step('The permalink keeps the description and is readable by everyone', async() => {
+                const permalinks = await api.findResources('PERMALINK', link.split('/').pop());
+                expect(permalinks).toHaveLength(1);
+                const [permalink] = permalinks;
                 data.track({ id: permalink.id, name: permalink.name, category: 'PERMALINK' });
-                // It keeps the description typed in the dialog and is readable by everyone.
                 expect(permalink.description).toBe('Created by the E2E suite');
                 expect(await api.getPermissionGroups(permalink.id)).toContain('everyone');
-            }
+            });
 
-            const opened = await page.context().newPage();
-            await opened.goto(link);
-            await expect(opened.getByText(text).first()).toBeVisible({ timeout: 30000 });
-            await opened.close();
+            await test.step(`Paste the link on a new page: the ${type.label} is shown`, async() => {
+                const opened = await page.context().newPage();
+                try {
+                    await opened.goto(link);
+                    await type.expectContent(opened, text);
+                } finally {
+                    await opened.close();
+                }
+            });
         });
     });
 }

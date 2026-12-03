@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, mapConfig } from './helpers/map.js';
-import { openGeostory, enterEditMode, addSection, saveGeostory } from './helpers/geostory.js';
+import { openGeostory, enterEditMode, addSection, saveGeostory, errors } from './helpers/geostory.js';
 
 // Media published in the GeoServer www folder by profiles/geoserver/seed-geoserver.sh.
 const imageUrl = () => `${getServiceUrl('geoserver')}/www/e2e/e2e_image.png`;
@@ -60,9 +60,19 @@ async function addResource(page, { source, title }) {
     await selectResource(page, title);
 }
 
-/** Error notifications and alerts: the scenarios end with "no error is shown". */
-function errors(page) {
-    return page.locator('.notification-error, .alert-danger').filter({ visible: true });
+/**
+ * Saves the story and opens it in view mode, where the background of the section plays
+ * the video of the media resource. In edit mode the video stays behind a cover that
+ * shows its thumbnail and cannot be started.
+ */
+async function expectSectionVideo(page, story) {
+    await saveGeostory(page);
+    await openGeostory(page, story.id);
+    const video = page.locator('.ms-section .ms-media-video video');
+    await expect(video).toHaveCount(1, { timeout: 20000 });
+    await expect(video).toHaveAttribute('src', videoUrl());
+    // HAVE_CURRENT_DATA: the browser decoded the frame at the current position.
+    await expect.poll(() => video.evaluate((element) => element.readyState), { timeout: 20000 }).toBeGreaterThanOrEqual(2);
 }
 
 describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
@@ -97,14 +107,24 @@ describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
     test('A video is added and edited as background of a section', fromScenario(
         'GeoStory/Media_Content/Add — Add a video',
         'GeoStory/Media_Content/Edit — Edit a video'
-    ), async({ page, data }) => {
-        await openSectionMedia(page, data);
-        await mediaDialog(page).getByRole('button', { name: 'Videos' }).click();
-        await addResource(page, { source: videoUrl(), title: 'E2E video' });
-        await mediaDialog(page).getByRole('button', { name: 'Apply' }).click();
-        await expect(page.locator('.ms-section .ms-media-video').first()).toBeVisible({ timeout: 20000 });
+    ), async({ page, data, api }) => {
+        const story = await test.step('Add a video as background of a new title section', async() => {
+            const created = await openSectionMedia(page, data);
+            await mediaDialog(page).getByRole('button', { name: 'Videos' }).click();
+            await addResource(page, { source: videoUrl(), title: 'E2E video' });
+            await mediaDialog(page).getByRole('button', { name: 'Apply' }).click();
+            await expect(page.locator('.ms-section .ms-media-video')).toHaveCount(1, { timeout: 20000 });
+
+            return created;
+        });
+
+        await test.step('The video is visible on the background', async() => {
+            await expectSectionVideo(page, story);
+            await expect(errors(page)).toHaveCount(0);
+        });
 
         await test.step('Edit the video', async() => {
+            await enterEditMode(page);
             await sectionMediaButton(page).click();
             const dialog = mediaDialog(page);
             await dialog.getByRole('button', { name: 'Videos' }).click();
@@ -114,8 +134,14 @@ describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
             await dialog.locator('button:has(.glyphicon-floppy-disk)').click();
             await selectResource(page, 'E2E video');
             await dialog.getByRole('button', { name: 'Apply' }).click();
-            await expect(page.locator('.ms-section .ms-media-video').first()).toBeVisible();
             await expect(errors(page)).toHaveCount(0);
+        });
+
+        await test.step('The edited video is visible on the background', async() => {
+            await expectSectionVideo(page, story);
+            await expect(errors(page)).toHaveCount(0);
+            const { resources } = await api.getData(story.id);
+            expect(resources.filter(({ type }) => type === 'video').map((resource) => resource.data.description)).toEqual(['E2E video description']);
         });
     });
 
@@ -176,24 +202,33 @@ describeIfFeature('geoserverIntegration', 'GeoStory media', () => {
             resources: [{ id: 'e2e_story_map', type: 'map', data: { ...mapConfig([fixtureLayer()]).map, name: 'E2E story map' } }],
             sections: []
         } });
-        await openGeostory(page, story.id);
-        await enterEditMode(page);
-        await addSection(page, 'title');
-        await sectionMediaButton(page).click();
         const dialog = mediaDialog(page);
-        await dialog.getByRole('button', { name: 'Maps' }).click();
-        await selectResource(page, 'E2E story map');
-        await dialog.locator('.ms-media-toolbar button:has(.glyphicon-pencil)').click();
-        await dialog.getByPlaceholder('Enter a description').fill('E2E edited description');
-        await page.waitForTimeout(1000);
-        await dialog.locator('button:has(.glyphicon-floppy-disk)').click();
-        await selectResource(page, 'E2E story map');
-        await dialog.getByRole('button', { name: 'Apply' }).click();
-        await expect(page.locator('.ms-section .ol-viewport').first()).toBeVisible({ timeout: 30000 });
-        await saveGeostory(page);
 
-        const { resources } = await api.getData(story.id);
-        expect(resources.find(({ id }) => id === 'e2e_story_map').data.description).toBe('E2E edited description');
+        await test.step('Open the maps of the story from the background of a new section', async() => {
+            await openGeostory(page, story.id);
+            await enterEditMode(page);
+            await addSection(page, 'title');
+            await sectionMediaButton(page).click();
+            await dialog.getByRole('button', { name: 'Maps' }).click();
+            await selectResource(page, 'E2E story map');
+        });
+
+        await test.step('Edit the description of the map and apply it as background', async() => {
+            await dialog.locator('.ms-media-toolbar button:has(.glyphicon-pencil)').click();
+            await dialog.getByPlaceholder('Enter a description').fill('E2E edited description');
+            await expect(dialog.locator('button:has(.glyphicon-floppy-disk)')).toBeEnabled();
+            await dialog.locator('button:has(.glyphicon-floppy-disk)').click();
+            await selectResource(page, 'E2E story map');
+            await dialog.getByRole('button', { name: 'Apply' }).click();
+            await expect(page.locator('.ms-section .ol-viewport').first()).toBeVisible({ timeout: 30000 });
+        });
+
+        await test.step('Save the story: no error occurs and the description is kept', async() => {
+            await saveGeostory(page);
+            await expect(errors(page)).toHaveCount(0);
+            const { resources } = await api.getData(story.id);
+            expect(resources.find(({ id }) => id === 'e2e_story_map').data.description).toBe('E2E edited description');
+        });
     });
 
     test('The background size of title and immersive sections changes', fromScenario('GeoStory/Media_Content — Change background size for Immersive and Title sections'), async({ page, data }) => {
