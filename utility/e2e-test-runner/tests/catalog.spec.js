@@ -6,12 +6,22 @@ import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, mapConfig, openMapViewer, sele
 import { viewerContextPayload } from './helpers/content.js';
 import { findShapes } from './helpers/pixels.js';
 
+/** Layers published by profiles/geoserver/seed-geoserver.sh in the e2e workspace (WMS). */
+const WMS_LAYERS = 10;
+
 // Services come from profiles/geoserver/localConfig.e2e.geoserver.patch.json.
 const SERVICES = {
     wms: 'Local GeoServer WMS',
     wfs: 'Local GeoServer WFS',
     csw: 'Local GeoServer CSW'
 };
+
+/**
+ * Identifiers of the records of the local GeoServer CSW, in ascending order. The GeoServer
+ * CSW sorts by identifier but not by title.
+ */
+const CSW_RECORDS = ['areas', 'buildings', 'edit', 'empty', 'events', 'multigeom', 'points', 'stats', 'styled', 'types', 'validation']
+    .map((table) => `e2e:e2e_${table}`);
 
 /** Stroke of the default point style MapStore gives to a vector layer. */
 const DEFAULT_POINT_STROKE = '#3075e9';
@@ -54,7 +64,10 @@ async function addFixtureToMap(page, catalog) {
 }
 
 async function expandAdvancedSettings(catalog) {
-    await catalog.getByText('Advanced settings').locator('xpath=ancestor::*[.//button][1]').locator('button').first().click();
+    // The section keeps its state between edits: clicking again would collapse it.
+    if (!await catalog.getByText('Server Type').isVisible()) {
+        await catalog.getByText('Advanced settings').locator('xpath=ancestor::*[.//button][1]').locator('button').first().click();
+    }
     await expect(catalog.getByText('Server Type')).toBeVisible();
 }
 
@@ -62,6 +75,15 @@ async function expandAdvancedSettings(catalog) {
 async function editService(page, catalog) {
     await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-pencil)').click();
     await expandAdvancedSettings(catalog);
+}
+
+/**
+ * React-select of the advanced settings of a service.
+ *
+ * @param {string} label label of the setting, e.g. 'Tile', 'Information sheet'
+ */
+function settingSelect(catalog, label) {
+    return catalog.locator('.form-group').filter({ has: catalog.page().getByText(label, { exact: true }) }).locator('.Select');
 }
 
 /**
@@ -89,6 +111,16 @@ async function addFixtureAndOpenSettings(page, catalog, tabGlyph) {
     await page.locator(`a:has(.glyphicon-${tabGlyph})`).filter({ visible: true }).first().click();
 }
 
+/** Cards of the records whose checkbox is checked: the card is then drawn as active. */
+function selectedRecords(catalog) {
+    return catalog.locator('.ms-catalog-card:has(.ms-resource-card._active)');
+}
+
+/** Scale shown by the footer of the viewer. */
+function footerScale(page) {
+    return page.locator('#mapstore-scalebox select option:checked');
+}
+
 function nextGetMap(page) {
     return page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME)));
 }
@@ -97,6 +129,82 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
     test.beforeEach(async({ page }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
         await login(page);
+    });
+
+    test('The catalog lists the default service and adds one, several or all its layers', fromScenario('Maps/Options/Catalog — Catalog tool'), async({ page, data }) => {
+        const catalog = await openCatalog(page, data);
+        const cards = catalog.locator('.ms-catalog-card');
+        const addToMap = catalog.getByRole('button', { name: /^Add To Map/ });
+        const tocLayers = page.locator('.ms-node-layer');
+        const record = (name) => cards.filter({ has: page.getByText(name, { exact: true }) });
+
+        await test.step('The default service lists its layers', async() => {
+            await expect(catalog.locator('.Select-value-label').first()).toHaveText(SERVICES.wms);
+            await expect(catalog.locator('.ms-catalog-toolbar')).toContainText(`Layers (${WMS_LAYERS})`);
+            await expect(cards).toHaveCount(WMS_LAYERS);
+            await expect(record('e2e:e2e_points')).toHaveCount(1);
+            await expect(record('e2e:e2e_events')).toHaveCount(1);
+        });
+
+        await test.step('Click on + of a card: the layer is added and the map zooms to it', async() => {
+            await expect(footerScale(page)).toHaveText('1 : 18489335');
+            await record(FIXTURE_LAYER_NAME).locator('button:has(.glyphicon-plus)').click();
+            await expect(tocLayers.filter({ hasText: FIXTURE_LAYER_TITLE })).toBeVisible({ timeout: 15000 });
+            await expect(tocLayers).toHaveCount(1);
+            // Zoom level 7 frames the extent of the fixture cities.
+            await expect(footerScale(page)).toHaveText('1 : 4622334');
+        });
+
+        await test.step('Search a layer name: only that layer is listed', async() => {
+            await search(page, catalog, 'e2e_events');
+            await expect(cards).toHaveCount(1);
+            await expect(record('e2e:e2e_events')).toHaveCount(1);
+            await search(page, catalog, '');
+            await expect(cards).toHaveCount(WMS_LAYERS);
+        });
+
+        await test.step('Select two layers: they are highlighted and Add To Map is enabled', async() => {
+            await expect(addToMap).toBeDisabled();
+            await expect(selectedRecords(catalog)).toHaveCount(0);
+            await record('e2e:e2e_events').getByRole('checkbox').check();
+            await record('e2e:e2e_edit').getByRole('checkbox').check();
+            await expect(selectedRecords(catalog)).toHaveCount(2);
+            await expect(selectedRecords(catalog).filter({ hasText: 'e2e:e2e_events' })).toHaveCount(1);
+            await expect(selectedRecords(catalog).filter({ hasText: 'e2e:e2e_edit' })).toHaveCount(1);
+            await expect(addToMap).toHaveText('Add To Map (2)');
+            await expect(addToMap).toBeEnabled();
+        });
+
+        await test.step('Click on Add To Map: both layers are added', async() => {
+            await addToMap.click();
+            await expect(tocLayers).toHaveCount(3, { timeout: 15000 });
+            await expect(tocLayers.filter({ hasText: 'e2e_events' })).toHaveCount(1);
+            await expect(tocLayers.filter({ hasText: 'e2e_edit' })).toHaveCount(1);
+        });
+
+        await test.step('Click on Select All: every layer is highlighted and added', async() => {
+            const selectAll = catalog.getByRole('checkbox', { name: 'Select All' });
+            await expect(selectAll).not.toBeChecked();
+            await expect(selectedRecords(catalog)).toHaveCount(0);
+            await selectAll.check();
+            await expect(selectedRecords(catalog)).toHaveCount(WMS_LAYERS);
+            await expect(addToMap).toHaveText(`Add To Map (${WMS_LAYERS})`);
+            await addToMap.click();
+            await expect(tocLayers).toHaveCount(3 + WMS_LAYERS, { timeout: 20000 });
+        });
+
+        await test.step('Click on Grid View: the catalog opens as a dialog', async() => {
+            await catalog.locator('button:has(.glyphicon-1-full-screen)').click();
+            const dialog = page.locator('.ms-catalog-grid-wrapper');
+            await expect(dialog).toBeVisible();
+            await expect(dialog.locator('.ms-catalog-card')).toHaveCount(WMS_LAYERS);
+        });
+
+        await test.step('Click on X: the catalog is closed', async() => {
+            await page.locator('.ms-catalog-grid-wrapper button:has(.glyphicon-1-close)').first().click();
+            await expect(page.locator('.ms-catalog-grid-wrapper')).toHaveCount(0);
+            await expect(page.locator('.ms-catalog-panel')).toHaveCount(0);
+        });
     });
 
     test('A WFS layer is found and added to the map', fromScenario('Maps/Options/Catalog — Catalog tool'), async({ page, data }) => {
@@ -133,7 +241,13 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await catalog.getByRole('textbox').nth(1).fill(`${getServiceUrl('geoserver')}/e2e/wms`);
         await saveService(page, catalog);
         await expect(catalog.locator('.Select-value-label').first()).toHaveText('E2E workspace WMS');
-        await expect(catalog.locator('.ms-catalog-card').filter({ hasText: 'e2e_points' }).first()).toBeVisible();
+
+        await test.step('Click on Search: the layers of the new service are listed', async() => {
+            await catalog.locator('.ms-resources-search-field button:has(.glyphicon-search)').click();
+            await expect(catalog.locator('.ms-catalog-card')).toHaveCount(WMS_LAYERS);
+            // The layers of a workspace service are named without the workspace prefix.
+            await expect(catalog.locator('.ms-catalog-card').filter({ has: page.getByText('e2e_events', { exact: true }) })).toHaveCount(1);
+        });
     });
 
     test('A FlatGeobuf file is added as a service and drawn on the map', fromScenario('Maps/Options — Support for FlatGeobuf'), async({ page, api, data }) => {
@@ -152,9 +266,11 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await expect(record).toBeVisible();
         await record.locator('button:has(.glyphicon-plus)').first().click();
         await expect(page.locator('.ms-node-layer').filter({ hasText: 'e2e_points' })).toBeVisible({ timeout: 15000 });
+        // The map zooms to the extent of the file, the one of the fixture cities.
+        await expect(footerScale(page)).toHaveText('1 : 4622334');
         await catalog.locator('button:has(.glyphicon-1-close)').first().click();
 
-        // The map zooms to the file, which holds five points: only two are drawn.
+        // The file holds five points: only two are drawn.
         const viewport = page.locator('.ol-viewport');
         let shapes = [];
         await expect.poll(async() => {
@@ -194,7 +310,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         const getMap = nextGetMap(page);
         await addFixtureAndOpenSettings(page, catalog, 'eye-open');
         expect(new URL((await getMap).url()).searchParams.get('FORMAT')).toBe('image/png; mode=8bit');
-        await expect(page.getByText('image/png; mode=8bit').first()).toBeVisible();
+        await expect(page.locator('.ms-display-form .format-select .Select-value-label')).toHaveText('image/png; mode=8bit');
     });
 
     test('Single tile set on a WMS service applies to its layers', fromScenario('Maps/Options/Catalog — Allow the Single Tile size on WMS service (@GH-8905)'), async({ page, data }) => {
@@ -219,15 +335,47 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         const catalog = await openCatalog(page, data);
         const tileGrids = catalog.getByRole('checkbox', { name: /Use remote custom tile grids/ });
 
-        await editService(page, catalog);
-        await pickSetting(page, catalog, 'Server Type', 'No Vendor');
-        await expect(tileGrids).toHaveCount(0);
-        await pickSetting(page, catalog, 'Server Type', 'GeoServer');
-        await tileGrids.check();
-        await saveService(page, catalog);
+        await test.step('Select No Vendor: the GeoServer options go, Tile and Information sheet stay enabled', async() => {
+            await editService(page, catalog);
+            await expect(tileGrids).toHaveCount(1);
+            await pickSetting(page, catalog, 'Server Type', 'No Vendor');
+            await expect(tileGrids).toHaveCount(0);
+            await expect(settingSelect(catalog, 'Tile')).not.toHaveClass(/is-disabled/);
+            await expect(settingSelect(catalog, 'Information sheet')).not.toHaveClass(/is-disabled/);
+        });
 
-        await addFixtureAndOpenSettings(page, catalog, 'eye-open');
-        await expect(page.getByRole('checkbox', { name: 'Use cache options' })).toBeChecked();
+        await test.step('Select GeoServer, use the remote tile grids and save', async() => {
+            await pickSetting(page, catalog, 'Server Type', 'GeoServer');
+            await tileGrids.check();
+            await saveService(page, catalog);
+        });
+
+        await test.step('The layers of the service use the cache options', async() => {
+            await addFixtureAndOpenSettings(page, catalog, 'eye-open');
+            await expect(page.getByRole('checkbox', { name: 'Use cache options' })).toBeChecked();
+        });
+    });
+
+    test('The information sheet formats of a CSW service are offered unless it has no vendor', fromScenario('Maps/Options/Catalog — Change Server Type (@GH-9295 @GH-10480)'), async({ page, data }) => {
+        const catalog = await openCatalog(page, data);
+        const informationSheet = settingSelect(catalog, 'Information sheet');
+
+        await test.step('Edit the GeoServer CSW service', async() => {
+            await selectService(page, catalog, SERVICES.csw);
+            await editService(page, catalog);
+        });
+
+        await test.step('Open the Information sheet menu: the formats of the server appear', async() => {
+            await informationSheet.locator('.Select-arrow-zone').click();
+            await expect(page.locator('.Select-option')).toHaveText(['text/plain', 'text/html', 'application/json']);
+            await page.keyboard.press('Escape');
+        });
+
+        await test.step('With No Vendor the formats cannot be read from the server', async() => {
+            await pickSetting(page, catalog, 'Server Type', 'No Vendor');
+            await expect(informationSheet).toHaveClass(/is-disabled/);
+            await expect(settingSelect(catalog, 'Tile')).toHaveClass(/is-disabled/);
+        });
     });
 
     test('Crop to projection extent set on a service is kept by its layers', fromScenario('Maps/Options/Catalog — Cropping WMS Layers to map projection extent (@GH-12302)'), async({ page, data }) => {
@@ -257,24 +405,46 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await expect(page.locator('.ms-feature-info-views .Select-value-label')).toHaveText(/HTML/);
     });
 
-    test('The sort by of a CSW service is sent with the searches', fromScenario('Maps/Options/Catalog — SortyBy parameter in the CSW Catalog (@GH-10034)'), async({ page, data }) => {
+    test('The sort by of a CSW service orders its records', fromScenario('Maps/Options/Catalog — SortyBy parameter in the CSW Catalog (@GH-10034)'), async({ page, data }) => {
         const catalog = await openCatalog(page, data);
+        // A card shows the title of the record, then its identifier.
+        const identifiers = async() => (await catalog.locator('.ms-catalog-card').allInnerTexts()).map((text) => text.trim().split('\n')[1]);
 
-        await selectService(page, catalog, SERVICES.csw);
-        await editService(page, catalog);
-        // The order is chosen first: choosing it while the name is still debounced drops the name.
-        await catalog.locator('.Select-control').filter({ hasText: 'ASC' }).locator('.Select-arrow-zone').click();
-        await page.locator('.Select-option').filter({ hasText: 'DESC' }).click();
-        await catalog.getByPlaceholder('Enter a name').fill('dc:title');
-        // The field forwards the name to the service only after its debounce.
-        await page.waitForTimeout(1000);
-        const request = page.waitForRequest((r) => r.method() === 'POST' && /SortBy/.test(r.postData() ?? ''));
-        await catalog.getByRole('button', { name: 'Save' }).click();
+        /** Sets the sort by of the service and saves it; returns the GetRecords request sent. */
+        async function sortBy(order) {
+            await editService(page, catalog);
+            // The order is chosen first: choosing it while the name is still debounced drops the name.
+            await catalog.locator('.sort-by .Select-control .Select-arrow-zone').click();
+            await page.locator('.Select-option').filter({ hasText: order }).click();
+            await expect(catalog.locator('.sort-by .Select-value-label')).toHaveText(order);
+            await catalog.getByPlaceholder('Enter a name').fill('dc:identifier');
+            // The field hands the name to the service 300 ms after the last key: a time-based
+            // debounce, with nothing on the page to wait for.
+            await page.waitForTimeout(600);
+            const request = page.waitForRequest((r) => r.method() === 'POST' && /SortBy/.test(r.postData() ?? ''));
+            await catalog.getByRole('button', { name: 'Save' }).click();
+            const body = (await request).postData();
+            expect(body).toContain('<ogc:PropertyName>dc:identifier</ogc:PropertyName>');
 
-        // GeoServer CSW does not support sorting, so the order of its answer is not checked.
-        const sortBy = (await request).postData();
-        expect(sortBy).toContain('<ogc:PropertyName>dc:title</ogc:PropertyName>');
-        expect(sortBy).toContain('<ogc:SortOrder>DESC</ogc:SortOrder>');
+            return body;
+        }
+
+        await test.step('Select the GeoServer CSW service and search: its records are listed', async() => {
+            await selectService(page, catalog, SERVICES.csw);
+            // The CSW service is not searched when selected.
+            await catalog.locator('.ms-resources-search-field button:has(.glyphicon-search)').click();
+            await expect.poll(identifiers, { timeout: 20000 }).toHaveLength(CSW_RECORDS.length);
+        });
+
+        await test.step('Edit, sort by identifier descending and save: the records are in that order', async() => {
+            expect(await sortBy('DESC')).toContain('<ogc:SortOrder>DESC</ogc:SortOrder>');
+            await expect.poll(identifiers, { timeout: 20000 }).toEqual([...CSW_RECORDS].reverse());
+        });
+
+        await test.step('Edit, sort ascending and save: the order is reversed', async() => {
+            expect(await sortBy('ASC')).toContain('<ogc:SortOrder>ASC</ogc:SortOrder>');
+            await expect.poll(identifiers, { timeout: 20000 }).toEqual(CSW_RECORDS);
+        });
     });
 
     test('Editing services is reserved to the configured roles', fromScenario('Maps/Options/Catalog — Edit Icons (plus sign and pencil) for NON-ADMIN role users (@GH-9974)'), async({ page, data }) => {
