@@ -17,12 +17,22 @@
     <name>MapStore Product Web Application</name>
 
     <dependencies>
-        <!-- MapStore java backend -->
+        <!--
+            MapStore java backend, as in a MapStore project: the WAR is overlaid for its classes and
+            resources, its POM brings the libraries.
+        -->
         <dependency>
             <groupId>it.geosolutions.mapstore</groupId>
             <artifactId>mapstore-webapp</artifactId>
             <version>${project.version}</version>
             <type>war</type>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>it.geosolutions.mapstore</groupId>
+            <artifactId>mapstore-webapp</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
             <scope>runtime</scope>
         </dependency>
     </dependencies>
@@ -352,32 +362,10 @@
             </build>
 
             <dependencies>
-                <!-- mapfish-print (more exclusions in the root dependencyManagement) -->
+                <!-- mapfish-print: exclusions in the root dependencyManagement -->
                 <dependency>
                     <groupId>org.mapfish.print</groupId>
                     <artifactId>print-lib</artifactId>
-                    <exclusions>
-                        <exclusion>
-                            <groupId>com.fasterxml.jackson.core</groupId>
-                            <artifactId>jackson-annotations</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>com.fasterxml.jackson.core</groupId>
-                            <artifactId>jackson-core</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>com.fasterxml.jackson.core</groupId>
-                            <artifactId>jackson-databind</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.springframework</groupId>
-                            <artifactId>spring-web</artifactId>
-                        </exclusion>
-                        <exclusion>
-                            <groupId>org.springframework</groupId>
-                            <artifactId>spring-context</artifactId>
-                        </exclusion>
-                    </exclusions>
                 </dependency>
             </dependencies>
         </profile>

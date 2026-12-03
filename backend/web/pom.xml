@@ -119,23 +119,19 @@
                 <version>${maven-war-plugin.version}</version>
                 <configuration>
                     <!--
-                        The overlays bring only the classes and resources of the two webapps:
-                        their libraries come from the dependencies above.
+                        The WAR has no libraries: it brings classes and resources, GeoStore's and the
+                        HTTP proxy's included. The libraries are the dependencies of this module, so who
+                        overlays the WAR adds its POM as a dependency and Maven resolves them.
                     -->
+                    <packagingExcludes>WEB-INF/lib/*.jar</packagingExcludes>
                     <overlays>
                         <overlay>
                             <groupId>it.geosolutions.geostore</groupId>
                             <artifactId>geostore-webapp</artifactId>
-                            <excludes>
-                                <exclude>WEB-INF/lib/*</exclude>
-                            </excludes>
                         </overlay>
                         <overlay>
                             <groupId>it.geosolutions.proxy</groupId>
                             <artifactId>http_proxy</artifactId>
-                            <excludes>
-                                <exclude>WEB-INF/lib/*</exclude>
-                            </excludes>
                         </overlay>
                     </overlays>
                 </configuration>
