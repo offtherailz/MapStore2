@@ -1,7 +1,7 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
-import { openAppTarget } from './helpers/navigation.js';
+import { openAppTarget, openDropdown } from './helpers/navigation.js';
 import {
     fixtureLayer,
     fixtureTableLayer,
@@ -15,7 +15,7 @@ import {
 } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { insertFeature, deleteFeatures, findFeatures } from './api/wfs.js';
-import { mapPixels } from './helpers/pixels.js';
+import { mapPixels, countColor } from './helpers/pixels.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
 
@@ -126,6 +126,9 @@ async function removeSelected(page, count) {
     await dialog.getByRole('button', { name: 'Delete' }).click();
 }
 
+/** Fill of the polygons in the default style of GeoServer. */
+const POLYGON_FILL = '#aaaaaa';
+
 /** Colour of the ring drawn around the features selected in the table. */
 const HIGHLIGHT = '#3075e9';
 
@@ -191,6 +194,25 @@ async function quickFilterDayRange(page, column, month, startDay, endDay) {
         const calendar = picker.locator('.rw-calendar').filter({ visible: true }).first();
         await showMonthOf2024(page, calendar, month);
         await calendar.locator('td:not(.rw-off-range)').filter({ hasText: new RegExp(`^${day}$`) }).first().click();
+    }
+}
+
+/** Whether an element is on screen and not covered: the page shows it at its centre. */
+const shownAt = (locator) => locator.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
+
+    return x >= 0 && x <= window.innerWidth && element.contains(document.elementFromPoint(x, y));
+});
+
+/** Picks the start and the end of a range quick filter of a time column, set to the `><` operator. */
+async function quickFilterTimeRange(page, column, start, end) {
+    const cell = await filterCell(page, column);
+    await cell.locator('button').last().click();
+    const picker = page.locator('.picker-container.time');
+    for (const [tab, time] of [['Start', start], ['End', end]]) {
+        await picker.locator('.range-tab').filter({ hasText: tab }).click();
+        await picker.locator('.dateTime-picker-hours .rw-list-option').filter({ visible: true }).filter({ hasText: new RegExp(`^${time}$`) }).click();
     }
 }
 
@@ -299,12 +321,20 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             const map = await data.map({ data: config });
             const snap = toolbar(page, 'snap-button');
             const settings = snap.locator('xpath=following-sibling::ul');
-            const openSettings = async() => {
-                await snap.locator('xpath=following-sibling::button').click();
-                await expect(settings).toBeVisible();
+            // A menu opened while the toolbar is still rendering closes again: openDropdown retries.
+            const openSettings = () => openDropdown(snap.locator('xpath=following-sibling::button'), settings.locator('input[type="number"]'));
+
+            // A spot inside the triangle drawn below, out of the area and of the building.
+            const inside = async() => {
+                const [x, y] = await mapPosition(page, [10.6, 42.03], center, 9);
+
+                return countColor(await page.screenshot({ clip: { x: x - 3, y: y - 3, width: 6, height: 6 } }), POLYGON_FILL, 10);
             };
 
             await openMapViewer(page, map.id);
+            // The area is drawn, the spot is empty.
+            await expect.poll(() => mapPixels(page, POLYGON_FILL, 10), { timeout: 20000 }).toBeGreaterThan(1000);
+            expect(await inside()).toBe(0);
             await openAttributeTable(page, 'e2e_areas');
             await toolbar(page, 'fg-edit-mode').click();
             await expect(snap).toBeVisible();
@@ -345,6 +375,11 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
 
             const vertices = async() => (await findFeatures('e2e_areas', 'name', name))[0]?.geometry?.coordinates?.[0]?.slice(0, 2);
             await expect.poll(vertices, { timeout: 20000 }).toEqual([areaCorner, buildingCorner]);
+
+            await test.step('The new polygon is drawn on the map', async() => {
+                await closeTable(page);
+                await expect.poll(inside, { timeout: 20000 }).toBe(36);
+            });
         });
     });
 
@@ -383,35 +418,73 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await expect(identify.locator('button:has(.glyphicon-pencil)')).toHaveCount(0);
     });
 
-    test('Hidden columns are kept with the map', fromScenario('Maps/TOC/Attribute_Table — Configure hidden columns (@GH-9219 @GH-10570)'), async({ page, data }) => {
-        const map = await data.map({ data: mapConfig([background(), fixtureLayer()]) });
+    test.describe('Hidden columns', () => {
+        // Enough rows for the table to scroll: it then renders the rows it shows again.
+        const label = `E2E scroll ${Date.now()}`;
+        const ROWS = 30;
 
-        await openMapViewer(page, map.id);
-        await openAttributeTable(page, FIXTURE_LAYER_TITLE);
+        test.beforeEach(async() => {
+            for (let index = 0; index < ROWS; index++) {
+                await insertFeature('e2e_types', { label, amount: index }, [10.5, 44.5]);
+            }
+        });
 
-        const initial = await columnWidth(page, 'name');
-        const handle = await header(page, 'name').locator('.react-grid-HeaderCell__draggable').boundingBox();
-        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(handle.x + handle.width / 2 + 120, handle.y + handle.height / 2, { steps: 6 });
-        await page.mouse.up();
-        await expect.poll(() => columnWidth(page, 'name')).toBeGreaterThan(initial + 100);
-        const resized = await columnWidth(page, 'name');
-        await rows(page).first().hover();
-        await page.mouse.wheel(0, 60);
-        expect(await columnWidth(page, 'name')).toBe(resized);
+        test.afterEach(async() => {
+            await deleteFeatures('e2e_types', 'label', label);
+        });
 
-        await toolbar(page, 'fg-grid-settings').click();
-        await page.getByRole('checkbox', { name: 'category' }).uncheck();
-        await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: /^category$/ })).toHaveCount(0);
-        await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
-        await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
+        test('Hidden columns are kept with the map', fromScenario('Maps/TOC/Attribute_Table — Configure hidden columns (@GH-9219 @GH-10570)'), async({ page, data }) => {
+            const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_types')]) });
+            const body = page.locator('.react-grid-Canvas');
+            let resized;
 
-        await openMapViewer(page, map.id);
-        await openAttributeTable(page, FIXTURE_LAYER_TITLE);
-        await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: /^name$/ }).first()).toBeVisible();
-        await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: /^category$/ })).toHaveCount(0);
-        expect(await columnWidth(page, 'name')).toBe(resized);
+            await openMapViewer(page, map.id);
+            await openAttributeTable(page, 'e2e_types');
+
+            await test.step('Resize a column', async() => {
+                const initial = await columnWidth(page, 'label');
+                const handle = await header(page, 'label').locator('.react-grid-HeaderCell__draggable').boundingBox();
+                await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+                await page.mouse.down();
+                await page.mouse.move(handle.x + handle.width / 2 + 120, handle.y + handle.height / 2, { steps: 6 });
+                await page.mouse.up();
+                await expect.poll(() => columnWidth(page, 'label')).toBeGreaterThan(initial + 100);
+                resized = await columnWidth(page, 'label');
+            });
+
+            await test.step('Scroll down the attribute table: the column keeps its size', async() => {
+                expect(await body.evaluate((element) => element.scrollTop)).toBe(0);
+                // Scrolling reads the next page of features, and the columns are built again.
+                const nextPage = page.waitForResponse((r) => r.request().method() === 'POST' && /GetFeature/.test(r.request().postData() ?? '')
+                    && /startIndex="[1-9]/.test(r.request().postData() ?? ''));
+                await rows(page).first().hover();
+                await page.mouse.wheel(0, 600);
+                await nextPage;
+                await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(200);
+                await expect(row(page, 'Type 1')).toHaveCount(0);
+                expect(await columnWidth(page, 'label')).toBe(resized);
+            });
+
+            await test.step('Hide some columns, close the panel and save the map', async() => {
+                await toolbar(page, 'fg-grid-settings').click();
+                await page.getByRole('checkbox', { name: 'notes' }).uncheck();
+                await expect(header(page, 'notes')).toHaveCount(0);
+                await toolbar(page, 'fg-grid-settings').click();
+                await expect(page.getByRole('checkbox', { name: 'notes' })).toHaveCount(0);
+                await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
+                await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
+            });
+
+            await test.step('Open the table again: the hidden column is not shown and the resized one keeps its size', async() => {
+                await openAppTarget(page, '#/');
+                await openMapViewer(page, map.id);
+                await openAttributeTable(page, 'e2e_types');
+                await expect(header(page, 'label')).toBeVisible();
+                await expect(header(page, 'amount')).toBeVisible();
+                await expect(header(page, 'notes')).toHaveCount(0);
+                expect(await columnWidth(page, 'label')).toBe(resized);
+            });
+        });
     });
 
     test('The features are filtered by the viewport', fromScenario('Maps/TOC/Attribute_Table — Filter data with the current viewport'), async({ page, data }) => {
@@ -555,13 +628,32 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
 
     test('All the columns of an empty layer can be reached', fromScenario('Maps/TOC/Attribute_Table — View empty layer (@GH-11855)'), async({ page, data }) => {
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_empty')]) });
+        const last = header(page, 'column_20');
+        // Without features the grid has no rows: its header and the empty message scroll together.
+        const content = grid(page).locator('.react-grid-Grid');
 
         await openMapViewer(page, map.id);
         await openAttributeTable(page, 'e2e_empty');
-        await expect(page.getByText('No Features Available')).toBeVisible();
-        const last = page.locator('.react-grid-HeaderCell').filter({ hasText: /^column_20$/ }).first();
-        await last.scrollIntoViewIfNeeded();
-        await expect(last).toBeInViewport();
+        const empty = page.getByText('No Features Available');
+        await expect(empty).toBeVisible();
+        expect(await shownAt(header(page, 'column_01'))).toBe(true);
+        expect(await shownAt(last)).toBe(false);
+
+        await test.step('Scroll horizontally with the mouse wheel over the table', async() => {
+            // The message spans the whole width of the columns: the pointer goes on its visible start.
+            const box = await empty.boundingBox();
+            await page.mouse.move(Math.max(box.x, 0) + 100, box.y + box.height / 2);
+            await expect.poll(async() => {
+                await page.mouse.wheel(400, 0);
+
+                return shownAt(last);
+            }, { timeout: 15000 }).toBe(true);
+        });
+
+        await test.step('All the columns of the layer can be seen, the last one included', async() => {
+            expect(await content.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+            expect(await shownAt(header(page, 'column_01'))).toBe(false);
+        });
     });
 
     test('The values of an attribute are suggested from another layer', fromScenario('Maps/TOC/Attribute_Table — Use another layer as input for attribute table dropdown (@GH-11143)'), async({ page, data }) => {
@@ -587,8 +679,10 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await openAttributeTable(page, 'e2e_edit');
         await toolbar(page, 'fg-edit-mode').click();
         await toolbar(page, 'fg-add-feature').click();
-        await expect(rows(page)).toHaveCount(2);
-        // The new feature is the first row.
+        // The new feature is the first row, the only one without values. Other suites add
+        // rows of their own to this layer, so the total is not known.
+        await expect(rows(page).filter({ hasNotText: /[A-Za-z0-9]/ })).toHaveCount(1);
+        await expect(rows(page).first()).not.toContainText(/[A-Za-z0-9]/);
         await openCell(page, rows(page).first(), 'category');
         await page.keyboard.type('Mi', { delay: 100 });
         await expect(page.locator('.rw-list-option').filter({ visible: true })).toHaveText(['Milano'], { timeout: 20000 });
@@ -705,6 +799,25 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
         });
 
+        await test.step('A range of times', async() => {
+            await quickFilterOperator(page, 'hour', '><');
+            await quickFilterTimeRange(page, 'hour', '9:00 AM', '1:00 PM');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 2', 'Type 3']);
+            await quickFilterOperator(page, 'hour', '=');
+            await quickFilterDate(page, 'hour', '');
+            await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
+        });
+
+        await test.step('A range of dates with their time', async() => {
+            await quickFilterOperator(page, 'moment', '><');
+            // The days picked start at midnight: Type 4, on the 4th at 14:00, is out.
+            await quickFilterDayRange(page, 'moment', 'January', '02', '04');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 2', 'Type 3']);
+            await quickFilterOperator(page, 'moment', '=');
+            await quickFilterDate(page, 'moment', '');
+            await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
+        });
+
         await test.step('A date with its time', async() => {
             await quickFilterOperator(page, 'moment', '>');
             await quickFilterDate(page, 'moment', '01/02/2024 11:00:00');
@@ -741,19 +854,37 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await openAttributeTable(page, 'e2e_validation');
         await toolbar(page, 'fg-edit-mode').click();
         await toolbar(page, 'fg-add-feature').click();
-        await expect(rows(page)).toHaveCount(1);
-        const area = rows(page).first().locator('.react-grid-Cell').filter({ hasText: '-45' });
-        const warning = area.locator('.glyphicon-exclamation-mark');
+        // The new feature is the first row, the only one without values.
+        await expect(rows(page).filter({ hasNotText: /[A-Za-z0-9]/ })).toHaveCount(1);
+        const newRow = rows(page).first();
+        await expect(newRow).not.toContainText(/[A-Za-z0-9]/);
+        const areaCell = (value) => newRow.locator('.react-grid-Cell').filter({ hasText: new RegExp(`^${value}$`) });
 
-        await openCell(page, rows(page).first(), 'area');
-        await page.keyboard.type('-45');
-        await page.keyboard.press('Enter');
-        await expect(area).toHaveCount(1);
-        await expect(area).toHaveClass(/\binvalid\b/);
-        await expect(warning).toHaveCount(1);
-        await warning.hover();
-        await expect(page.getByRole('tooltip'))
-            .toHaveText(/^The value must be greater than or equal to 0 and less than or equal to 100000\.\s*The value can be null\.$/);
+        await test.step('A value in the range is accepted', async() => {
+            await openCell(page, newRow, 'area');
+            await page.keyboard.type('450');
+            await page.keyboard.press('Enter');
+            await expect(areaCell('450')).toHaveCount(1);
+            await expect(areaCell('450')).not.toHaveClass(/\binvalid\b/);
+            await expect(areaCell('450').locator('.glyphicon-exclamation-mark')).toHaveCount(0);
+        });
+
+        await test.step('Add -45 in the area cell: the warning mark appears and tells the range', async() => {
+            await openCell(page, newRow, 'area');
+            // The number editor drops a minus typed over a selection: the value is cleared first.
+            await page.keyboard.press('ControlOrMeta+a');
+            await page.keyboard.press('Backspace');
+            await page.keyboard.type('-45');
+            await page.keyboard.press('Enter');
+            const area = areaCell('-45');
+            const warning = area.locator('.glyphicon-exclamation-mark');
+            await expect(area).toHaveCount(1);
+            await expect(area).toHaveClass(/\binvalid\b/);
+            await expect(warning).toHaveCount(1);
+            await warning.hover();
+            await expect(page.getByRole('tooltip'))
+                .toHaveText(/^The value must be greater than or equal to 0 and less than or equal to 100000\.\s*The value can be null\.$/);
+        });
     });
 
     test.describe('Non spatial layer', () => {

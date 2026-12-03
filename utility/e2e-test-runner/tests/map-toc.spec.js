@@ -1,6 +1,8 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
+import { openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
+import { saveFromViewer } from './helpers/details.js';
 import {
     FIXTURE_FEATURES,
     FIXTURE_LAYER_TITLE,
@@ -10,6 +12,46 @@ import {
     selectLayerNode,
     layerToolbarButton
 } from './helpers/map.js';
+
+/** Adds a group from the layers toolbar: to the root, or into the selected group. */
+async function addGroup(page, name) {
+    await page.locator('button.toc-toolbar-button:has(.glyphicon-add-folder)').click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Group name' });
+    await dialog.getByRole('textbox').fill(name);
+    await dialog.getByRole('button', { name: 'Add' }).click();
+    await expect(dialog).toHaveCount(0);
+    await moveAwayFromTooltips(page);
+}
+
+async function selectGroup(page, group) {
+    const header = group.locator('.ms-node-header').first();
+    await header.locator('.ms-node-title').first().click();
+    await expect(group.locator('.ms-drop-node, .ms-node-header').first()).toBeVisible();
+    await expect(page.locator('button.toc-toolbar-button:has(.glyphicon-add-folder)')).toBeVisible();
+    await moveAwayFromTooltips(page);
+}
+
+/** Clears the selection of the table of contents: a click on a selected node deselects it. */
+async function deselectAll(page) {
+    const selected = page.locator('.ms-node.selected, .ms-node .selected');
+    if (await selected.count() > 0) {
+        await selected.first().locator('.ms-node-title').first().click();
+    }
+    await expect(selected).toHaveCount(0);
+    await moveAwayFromTooltips(page);
+}
+
+/** Adds a layer of the local GeoServer WMS from the catalog, where the selection of the table of contents tells. */
+async function addFromCatalog(page, table) {
+    await page.locator('button.toc-toolbar-button:has(.glyphicon-add-layer)').click();
+    const catalog = page.locator('.ms-catalog-panel');
+    await catalog.getByRole('textbox', { name: 'Search' }).fill(table);
+    await page.keyboard.press('Enter');
+    await catalog.locator('.ms-catalog-card').filter({ hasText: `e2e:${table}` }).locator('button:has(.glyphicon-plus)').first().click();
+    await catalog.locator('button:has(.glyphicon-1-close)').first().click();
+    await expect(catalog).toHaveCount(0);
+    await expect(page.locator('.ms-node-layer').filter({ hasText: table })).toHaveCount(1, { timeout: 20000 });
+}
 
 /**
  * Table of contents behaviour, exercised on a map created through the API so each test
@@ -128,20 +170,95 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
     });
 
-    test('A layer group can be created', fromScenario('Maps/TOC — Create groups on TOC'), async({ page, data }) => {
+    test('Groups and subgroups are created, filled from the catalog and kept in their order', fromScenario('Maps/TOC — Create groups on TOC'), async({ page, api, data }) => {
         const map = await data.map({ data: mapConfig() });
-        const groupName = 'E2E group';
+        const groupNode = (title) => page.locator('.ms-node-group').filter({ has: page.locator(':scope > div .ms-node-title', { hasText: new RegExp(`^${title}$`) }) });
+        /** Titles of the groups of the tree and the titles of their layers, in order. */
+        const tree = () => page.locator('.ms-layers-tree').evaluate((root) => {
+            const walk = (list) => [...list.children].filter((item) => item.matches('.ms-node')).map((item) => {
+                const title = item.querySelector('.ms-node-title').textContent;
+                const children = item.querySelector(':scope > div > ul') || item.querySelector(':scope > ul');
+
+                return item.matches('.ms-node-group') ? { [title]: children ? walk(children) : [] } : title;
+            });
+
+            return walk(root.querySelector('ul'));
+        });
 
         await openMapViewer(page, map.id);
         await openLayersDrawer(page);
 
-        await test.step('Add a group through the layers toolbar', async() => {
-            await page.locator('button.toc-toolbar-button:has(.glyphicon-add-folder)').click();
-            const dialog = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Add' }) }).last();
-            await dialog.getByRole('textbox').first().fill(groupName);
-            await dialog.getByRole('button', { name: 'Add' }).click();
+        await test.step('Create a group: test 1', async() => {
+            await addGroup(page, 'test 1');
+            await expect(groupNode('test 1')).toHaveCount(1);
         });
 
-        await expect(page.locator('.ms-node').filter({ hasText: groupName }).first()).toBeVisible({ timeout: 15000 });
+        await test.step('Add a layer without selecting a group: it is at the root, not in a new default group', async() => {
+            await addFromCatalog(page, 'e2e_events');
+            // The layers of the default group are listed at the root, with no group node.
+            await expect.poll(tree).toEqual(['e2e_events', FIXTURE_LAYER_TITLE, { 'test 1': [] }]);
+        });
+
+        await test.step('Select the group and add a layer: it is added to the group', async() => {
+            await selectGroup(page, groupNode('test 1'));
+            await addFromCatalog(page, 'e2e_multigeom');
+            await expect.poll(tree).toEqual(['e2e_events', FIXTURE_LAYER_TITLE, { 'test 1': ['e2e_multigeom'] }]);
+        });
+
+        await test.step('Create the groups test 3 and test 2, then a subgroup of test 2 with a layer', async() => {
+            await deselectAll(page);
+            await addGroup(page, 'test 3');
+            await addGroup(page, 'test 2');
+            await selectGroup(page, groupNode('test 2'));
+            await addGroup(page, 'test 2 sub');
+            await selectGroup(page, groupNode('test 2 sub'));
+            await addFromCatalog(page, 'e2e_areas');
+            await expect(groupNode('test 2').locator('.ms-node-layer').filter({ hasText: 'e2e_areas' })).toHaveCount(1);
+            await expect(groupNode('test 2 sub').locator('.ms-node-layer').filter({ hasText: 'e2e_areas' })).toHaveCount(1);
+        });
+
+        const before = await tree();
+
+        await test.step('Drag test 2 between test 1 and test 3', async() => {
+            // New groups are added below the others.
+            expect(before).toEqual(['e2e_events', FIXTURE_LAYER_TITLE, { 'test 1': ['e2e_multigeom'] }, { 'test 3': [] }, { 'test 2': [{ 'test 2 sub': ['e2e_areas'] }] }]);
+            await deselectAll(page);
+            const handle = groupNode('test 2').locator('.grab-handle').first();
+            const target = groupNode('test 3').locator('.ms-node-header').first();
+            await handle.dragTo(target, { targetPosition: { x: 40, y: 2 } });
+            await expect.poll(tree).toEqual(['e2e_events', FIXTURE_LAYER_TITLE, { 'test 1': ['e2e_multigeom'] }, { 'test 2': [{ 'test 2 sub': ['e2e_areas'] }] }, { 'test 3': [] }]);
+        });
+
+        await test.step('Save the map: test 2 is still between test 1 and test 3', async() => {
+            const moved = await tree();
+            await saveFromViewer(page);
+            const saved = (await api.getData(map.id)).map;
+            expect(saved.groups.map((group) => group.title)).toEqual(['Default', 'test 1', 'test 2 sub', 'test 2', 'test 3']);
+            const groupId = (title) => saved.groups.find((group) => group.title === title).id;
+            const layerGroup = (name) => saved.layers.find((layer) => layer.name === name).group;
+            expect(layerGroup('e2e:e2e_multigeom')).toBe(groupId('test 1'));
+            expect(layerGroup('e2e:e2e_areas')).toBe(groupId('test 2 sub'));
+            expect(groupId('test 2 sub').startsWith(`${groupId('test 2')}.`)).toBe(true);
+
+            await openAppTarget(page, '#/');
+            await openMapViewer(page, map.id);
+            await openLayersDrawer(page);
+            // The empty group test 3 is not shown again: see the test of the empty groups.
+            await expect.poll(tree).toEqual(moved.filter((item) => !item['test 3']));
+        });
+    });
+
+    test('A group without layers is kept by the saved map', fromScenario('Maps/TOC — Create groups on TOC'), async({ page, data }) => {
+        // getLayersByGroup (utils/LayersUtils.js) builds the groups of the table of contents
+        // from the groups of the layers only: a group saved in map.groups without layers
+        // is not shown when the map is opened again.
+        test.fail();
+        const config = mapConfig();
+        config.map.groups = [{ id: 'Default', title: 'Default', expanded: true }, { id: 'Default.e2e_empty', title: 'E2E empty group', expanded: true }];
+        const map = await data.map({ data: config });
+
+        await openMapViewer(page, map.id);
+        await openLayersDrawer(page);
+        await expect(page.locator('.ms-node-group .ms-node-title').filter({ hasText: /^E2E empty group$/ })).toHaveCount(1);
     });
 });
