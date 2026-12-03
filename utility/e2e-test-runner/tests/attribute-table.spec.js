@@ -341,11 +341,14 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await snap.click();
             await expect(snap).toHaveClass(/active|success/);
 
-            await openSettings();
             const tolerance = settings.locator('input[type="number"]');
-            await expect(tolerance).toHaveValue('10');
-            await tolerance.fill('20');
-            await expect(tolerance).toHaveValue('20');
+            // The menu can close again while the toolbar renders: the value is typed with it open.
+            await expect(async() => {
+                await openSettings();
+                await expect(tolerance).toHaveValue(/^(10|20)$/, { timeout: 2000 });
+                await tolerance.fill('20', { timeout: 2000 });
+                await expect(tolerance).toHaveValue('20', { timeout: 2000 });
+            }).toPass({ timeout: 20000 });
             await page.keyboard.press('Escape');
 
             await toolbar(page, 'fg-add-feature').click();

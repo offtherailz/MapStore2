@@ -1,5 +1,5 @@
 import { test, expect, fromScenario } from './fixtures.js';
-import { getServiceUrl } from './config.js';
+import { getServiceUrl, hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { FIXTURE_FEATURES, openMapViewer, openLayersDrawer } from './helpers/map.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -99,6 +99,7 @@ test.describe('Map import and export', () => {
     });
 
     test('A new map without max extent is exported as WMC', fromScenario('Maps/Options/Export — Export a WMC map when maxExtent is undefined'), async({ page }) => {
+        test.skip(!hasFeature('geoserverIntegration'), 'Requires feature geoserverIntegration');
         // The max extent of a new map comes from configs/new.json, the map configuration the
         // new map starts from (#12553): there it is emptied, and the map holds a WMS layer.
         await routeNewMapConfig(page, (config) => ({ ...config, map: { ...config.map, maxExtent: [], layers: [wmsLayer()] } }));
@@ -123,6 +124,7 @@ test.describe('Map import and export', () => {
     });
 
     test('An exported WMC file is imported in another map', fromScenario('Maps/Options/Import — Import a map'), async({ page, data }) => {
+        test.skip(!hasFeature('geoserverIntegration'), 'Requires feature geoserverIntegration');
         const source = await data.map({ data: romeMap([wmsLayer()]) });
         const target = await data.map({ data: romeMap() });
 

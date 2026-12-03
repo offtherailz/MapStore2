@@ -346,8 +346,12 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
 
         await test.step('A warning icon is on the CRS selector, and its tooltip names the projection', async() => {
             await expect(warning).toBeVisible();
-            await warning.hover();
-            await expect(page.getByRole('tooltip')).toHaveText('The following projections were configured but not available: EPSG:3003');
+            // A tooltip shows only when the pointer enters the icon.
+            await expect(async() => {
+                await moveAwayFromTooltips(page);
+                await warning.hover();
+                await expect(page.getByRole('tooltip')).toHaveText('The following projections were configured but not available: EPSG:3003', { timeout: 2000 });
+            }).toPass({ timeout: 15000 });
             expect((await crsDropdownEntries(page)).texts).toEqual(['EPSG:4326', 'EPSG:3857']);
         });
     });
