@@ -4,6 +4,38 @@ import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
+import { countColor, findShapes } from './helpers/pixels.js';
+
+/** Fill of the default GeoServer point style of e2e_points: one square per city. */
+const POINT_FILL = '#ff0000';
+
+/** Default graticule of an OpenLayers map: dotted orange lines, labels in black. */
+const GRID_LINE = '#ff8519';
+const GRID_LABEL = '#000000';
+/** Pixels of the map viewer close to GRID_LINE with no graticule drawn: map controls. */
+const GRID_HIDDEN = 50;
+
+const GRATICULE = { id: 'e2e_graticule', type: 'graticule', title: 'E2E graticule', visibility: true, labels: true, frame: true };
+
+/**
+ * Pixel probes of the graticule of the open map viewer, whose background is hidden: the
+ * pixels of the grid lines over the whole map, the black pixels of the x axis labels in
+ * the band along the bottom edge (the y axis labels are under the right toolbar), and a
+ * toggle of the layer visibility in the table of contents.
+ */
+async function graticuleProbe(page) {
+    const viewport = page.locator('.ol-viewport');
+    const box = await viewport.boundingBox();
+    const bottomBand = { x: box.x + 60, y: box.y + box.height - 20, width: box.width - 280, height: 18 };
+    await openLayersDrawer(page);
+    const visibility = page.locator('.ms-node-layer').filter({ hasText: GRATICULE.title }).locator('.ms-visibility-check');
+
+    return {
+        grid: async() => countColor(await viewport.screenshot({ mask: [page.locator('.ms-side-panel, [class*="drawer"]')], maskColor: '#ff00ff' }), GRID_LINE, 60),
+        xLabels: async() => countColor(await page.screenshot({ clip: bottomBand }), GRID_LABEL, 80),
+        toggle: () => visibility.click()
+    };
+}
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
 
@@ -35,24 +67,42 @@ describeIfFeature('geoserverIntegration', 'Interoperability', () => {
         await openAppTarget(page, `#/context/${context.name}`);
         await openLayersDrawer(page);
 
-        await test.step('A layer with an ISO metadata link', async() => {
+        const metadataUrl = `${getServiceUrl('geoserver')}/www/e2e/e2e_points_metadata.xml`;
+
+        await test.step('Select a layer with an ISO metadata link and click Metadata: the document is requested and shown', async() => {
             const metadata = page.waitForRequest((r) => r.url().includes('e2e_points_metadata.xml'));
             await selectLayerNode(page, FIXTURE_LAYER_TITLE);
             await layerToolbarButton(page, 'info-sign').click();
             await metadata;
             await expect(modal.getByText('E2E cities metadata')).toBeVisible({ timeout: 15000 });
             await expect(modal.getByText('Italian cities used by the E2E suites')).toBeVisible();
-            const link = modal.getByRole('link', { name: `${getServiceUrl('geoserver')}/www/e2e/e2e_points_metadata.xml` });
-            await expect(link).toBeVisible();
-            await expect(link).toHaveAttribute('target', '_blank');
-            await modal.locator('button:has(.glyphicon-1-close)').first().click();
+            await expect(modal.getByText('Metadata URL')).toBeVisible();
         });
 
-        await test.step('A layer without metadata links', async() => {
+        await test.step('Click on the Metadata URL: the document opens in a new page', async() => {
+            const link = modal.getByRole('link', { name: metadataUrl });
+            await expect(link).toHaveAttribute('target', '_blank');
+            // GeoServer serves the document as an attachment, so the new page stays blank
+            // and the document arrives as the answer to its navigation.
+            const opened = page.context().waitForEvent('page');
+            const navigation = page.context().waitForEvent('response', (r) => r.url() === metadataUrl && r.request().isNavigationRequest());
+            await link.click();
+            const popup = await opened;
+            const response = await navigation;
+            expect(response.request().frame().page()).toBe(popup);
+            expect(response.status()).toBe(200);
+            expect(response.headers()['content-disposition']).toBe('attachment; filename="e2e_points_metadata.xml"');
+            await popup.close();
+            await modal.locator('button:has(.glyphicon-1-close)').first().click();
+            await expect(modal).toHaveCount(0);
+        });
+
+        await test.step('A layer without metadata links shows neither a Metadata URL nor the document of the other layer', async() => {
             await selectLayerNode(page, 'e2e_edit');
             await layerToolbarButton(page, 'info-sign').click();
             await expect(modal).toBeVisible({ timeout: 15000 });
             await expect(modal.getByText('Metadata URL')).toHaveCount(0);
+            await expect(modal.getByText('E2E cities metadata')).toHaveCount(0);
         });
     });
 
@@ -60,37 +110,90 @@ describeIfFeature('geoserverIntegration', 'Interoperability', () => {
         test.skip(!hasFeature('cesium'), 'Requires feature cesium');
         const map = await data.map({ data: mapConfig([background(), fixtureLayer()]) });
 
+        const errors = page.locator('.notification-error, .alert-danger').filter({ visible: true });
+        const cities = async() => findShapes(await page.locator('.cesium-widget').screenshot(), POINT_FILL).length;
+
         await openMapViewer(page, map.id);
-        const getMap = page.waitForResponse((r) => /request=GetMap/i.test(r.url()) && /version=1\.1\.1/i.test(r.url()));
-        await page.locator('button:has(.glyphicon-3d)').click();
-        await expect(page.locator('.cesium-widget canvas')).toBeVisible({ timeout: 30000 });
-        const response = await getMap;
-        expect(response.status()).toBe(200);
-        expect(response.headers()['content-type']).toMatch(/^image\//);
+
+        await test.step('Click on 3D: the layer is requested with WMS 1.1.1', async() => {
+            const getMap = page.waitForResponse((r) => /request=GetMap/i.test(r.url()) && /version=1\.1\.1/i.test(r.url()));
+            await page.locator('button:has(.glyphicon-3d)').click();
+            await expect(page.locator('.cesium-widget canvas')).toBeVisible({ timeout: 30000 });
+            const response = await getMap;
+            expect(response.status()).toBe(200);
+            expect(response.headers()['content-type']).toMatch(/^image\//);
+        });
+
+        await test.step('No error occurs and the five cities of the layer are drawn on the globe', async() => {
+            await expect.poll(cities, { timeout: 30000 }).toBe(5);
+            await expect(errors).toHaveCount(0);
+        });
+
+        await test.step('Hiding the layer removes the cities from the globe', async() => {
+            await openLayersDrawer(page);
+            await page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('.ms-visibility-check').click();
+            await expect.poll(cities, { timeout: 15000 }).toBe(0);
+        });
     });
 
-    test('A graticule layer draws a grid over the map', fromScenario('Maps — Graticule on map viewer'), async({ page, data }) => {
-        const graticule = { id: 'e2e_graticule', type: 'graticule', title: 'E2E graticule', visibility: true, labels: true, frame: true };
-        const map = await data.map({ data: mapConfig([background(), graticule]) });
-        // The part of the map right of the layers drawer, which stays open.
-        const mapArea = () => page.screenshot({ clip: { x: 420, y: 120, width: 600, height: 450 } });
+    test('A graticule layer draws a grid with axis labels that follows the map', fromScenario('Maps — Graticule on map viewer'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([background(), GRATICULE]) });
 
         await openMapViewer(page, map.id);
-        await openLayersDrawer(page);
-        const visibility = page.locator('.ms-node-layer').filter({ hasText: 'E2E graticule' }).locator('.ms-visibility-check');
-        const withGrid = await mapArea();
+        const { grid, xLabels, toggle } = await graticuleProbe(page);
 
-        await visibility.click();
-        await expect.poll(async() => Buffer.compare(await mapArea(), withGrid) !== 0).toBe(true);
+        await test.step('The graticule is visible on the map viewer, with the labels of the x axis', async() => {
+            await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
+            await expect.poll(xLabels).toBeGreaterThan(100);
+            await toggle();
+            await expect.poll(grid).toBeLessThan(GRID_HIDDEN);
+            await expect.poll(xLabels).toBe(0);
+            await toggle();
+            await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
+        });
 
-        // The grid follows the map when it is moved and zoomed out.
-        await visibility.click();
-        await expect.poll(async() => Buffer.compare(await mapArea(), withGrid)).toBe(0);
-        await page.mouse.move(700, 350);
-        await page.mouse.down();
-        await page.mouse.move(850, 430, { steps: 5 });
-        await page.mouse.up();
-        await page.mouse.wheel(0, 400);
-        await expect.poll(async() => Buffer.compare(await mapArea(), withGrid) !== 0).toBe(true);
+        await test.step('Zoom in and move the map: the grid is drawn again for the new view', async() => {
+            const before = await page.locator('.ol-viewport').screenshot();
+            await page.mouse.move(640, 360);
+            await page.mouse.wheel(0, -400);
+            await page.mouse.down();
+            await page.mouse.move(790, 440, { steps: 5 });
+            await page.mouse.up();
+            await expect.poll(async() => Buffer.compare(await page.locator('.ol-viewport').screenshot(), before) !== 0).toBe(true);
+            await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
+            await expect.poll(xLabels).toBeGreaterThan(100);
+            await toggle();
+            await expect.poll(grid).toBeLessThan(GRID_HIDDEN);
+            await toggle();
+            await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
+        });
+    });
+
+    test('The graticule stays visible when the map is zoomed out to its maximum extent', fromScenario('Maps — Graticule on map viewer'), async({ page, data }) => {
+        // At the minimum zoom of a Web Mercator map the graticule is not drawn at all:
+        // getInterval (utils/grids/MapGridsUtils.js) picks the largest interval whose cell is
+        // wider than targetSize (100 px), but the metric intervals stop at 10,000,000 m, less
+        // than the 15,600,000 m 100 px span at zoom 0, so it returns -1 and no line is created.
+        test.fail();
+        const map = await data.map({ data: mapConfig([background(), GRATICULE]) });
+
+        await openMapViewer(page, map.id);
+        const { grid } = await graticuleProbe(page);
+        await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
+
+        await test.step('Zoom out the map up to the maximum extent', async() => {
+            // The button is disabled through a class once the minimum zoom is reached.
+            const zoomOut = page.locator('#zoomout-btn');
+            await expect(async() => {
+                if (!/\bdisabled\b/.test(await zoomOut.getAttribute('class') ?? '')) {
+                    await zoomOut.click();
+                }
+                await expect(zoomOut).toHaveClass(/\bdisabled\b/, { timeout: 1000 });
+            }).toPass({ timeout: 20000 });
+        });
+
+        await test.step('The graticule is still visible', async() => {
+            await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
+        });
     });
 });

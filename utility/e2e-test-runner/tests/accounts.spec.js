@@ -1,5 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
-import { login, logout, closeLoginDialog } from './helpers/auth.js';
+import { config } from './config.js';
+import { adapter } from './adapter.js';
+import { ACCOUNT_MENU, login, logout, closeLoginDialog, formLogin, loginRejected, openAccountMenu, readAccountInfo } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { routeLocalConfig, withPluginCfg } from './helpers/localConfig.js';
 
@@ -24,11 +26,12 @@ async function openUserDialogTab(dialog, index) {
     return pane;
 }
 
-/** Opens the group manager through the account menu. */
+/** Opens the group manager as the Manage Accounts page and its Groups tab. */
 async function openGroupManager(page) {
-    await page.locator('button.dropdown-toggle.btn-success').click();
-    await page.locator('.dropdown-menu li').filter({ hasText: 'Manage Groups' }).first().click();
+    await openUserManager(page);
+    await page.getByRole('tab', { name: 'Groups' }).click();
     await expect(page).toHaveURL(/#\/manager\/groupmanager/, { timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'New Group' })).toBeVisible();
 }
 
 /** Group dialog tabs, identified by their glyph. */
@@ -103,8 +106,7 @@ test.describe('Accounts', () => {
             await openAppTarget(page, '#/');
             await logout(page);
             await login(page, user.name, password);
-            await expect(page.locator('[role="alert"].alert-danger')).toHaveCount(0);
-            await expect(page.locator('#mapstore-login-menu')).toBeVisible();
+            expect(await readAccountInfo(page)).toEqual({ name: user.name, role: 'User' });
         });
     });
 
@@ -182,29 +184,41 @@ test.describe('Accounts', () => {
             await page.keyboard.press('Escape');
             await openAppTarget(page, '#/');
             await logout(page);
-            await login(page, user.name, password);
-            await expect(page.locator('[role="alert"].alert-danger')).toBeVisible();
+            await expect(await loginRejected(page, user.name, password)).toHaveText(/Username or password incorrect/);
             await closeLoginDialog(page);
             await login(page, user.name, newPassword);
-            await expect(page.locator('[role="alert"].alert-danger')).toHaveCount(0);
-            await expect(page.locator('button.dropdown-toggle.btn-success')).toBeVisible();
+            expect(await readAccountInfo(page)).toEqual({ name: user.name, role: 'User' });
         });
     });
 
     test('A standard user signs in and out', fromScenario('Authentication — Login/logout as user'), async({ page, data }) => {
+        test.skip(Boolean(adapter.login), 'The project signs in without the MapStore login form');
         const password = 'E2ePassword!1';
         const user = await data.user({ password });
 
-        await openAppTarget(page, '#/');
-        await logout(page);
-        await login(page, user.name, password);
-        await expect(page.locator('button.dropdown-toggle.btn-success')).toBeVisible();
-        // A standard user has no access to the account managers.
-        await page.locator('button.dropdown-toggle.btn-success').click();
-        await expect(page.locator('.dropdown-menu li').filter({ hasText: 'Manage Accounts' })).toHaveCount(0);
-        await page.keyboard.press('Escape');
-        await logout(page);
-        await expect(page.locator('button.dropdown-toggle.btn-success')).toHaveCount(0);
+        await test.step('Open MapStore as a visitor', async() => {
+            await openAppTarget(page, '#/');
+            await logout(page);
+        });
+
+        await test.step('Click Login, enter the user credentials and click Sign-in', async() => {
+            await formLogin(page, user.name, password, { submit: 'button' });
+        });
+
+        await test.step('The user is signed in, as a standard user without the managers', async() => {
+            const menu = await openAccountMenu(page);
+            await expect(menu.locator('.dropdown-header')).toHaveText(user.name);
+            await expect(menu.getByRole('menuitem', { name: 'Account Info' })).toBeVisible();
+            await expect(menu.getByRole('menuitem', { name: 'Manage Accounts' })).toHaveCount(0);
+            await expect(menu.getByRole('menuitem', { name: 'Manage Groups' })).toHaveCount(0);
+            await page.keyboard.press('Escape');
+            expect(await readAccountInfo(page)).toEqual({ name: user.name, role: 'User' });
+        });
+
+        await test.step('Sign out', async() => {
+            await logout(page);
+            await expect(page.locator(ACCOUNT_MENU)).toHaveCount(0);
+        });
     });
 
     test('Admin deletes a user from the manager', fromScenario('Authentication — Delete a user'), async({ page, api, data }) => {
@@ -292,24 +306,42 @@ test.describe('Accounts', () => {
         const password = 'E2ePassword!1';
         const user = await data.user({ password });
         const group = await data.group();
+        const [admin] = (await api.findUsers(config.adminUser)).filter((entry) => entry.name === config.adminUser);
+        expect(admin, `user ${config.adminUser} not found through the API`).toBeTruthy();
+        // Both accounts belong to the group, which is removed with its memberships after the test.
         await api.addUserToGroup(user.id, group.id);
+        await api.addUserToGroup(admin.id, group.id);
 
-        // Default configuration: the groups of the user are listed.
-        await openAppTarget(page, '#/');
-        await logout(page);
-        await login(page, user.name, password);
-        await expect((await openAccountInfo(page)).filter({ hasText: group.groupName })).toBeVisible();
-        await closeAccountInfo(page);
-        await logout(page);
+        await test.step('Default configuration: admin and user see their group in the User Details', async() => {
+            await openAppTarget(page, '#/');
+            await logout(page);
+            await login(page);
+            await expect((await openAccountInfo(page)).filter({ hasText: group.groupName })).toHaveCount(1);
+            await closeAccountInfo(page);
+            await logout(page);
+            await login(page, user.name, password);
+            // GeoStore lists the groups in no fixed order.
+            const groups = await openAccountInfo(page);
+            await expect(groups).toHaveCount(2);
+            expect((await groups.allInnerTexts()).sort()).toEqual([group.groupName, 'everyone'].sort());
+            await closeAccountInfo(page);
+            await logout(page);
+        });
 
-        await routeLocalConfig(page, (config) => withPluginCfg(config, 'Login', { toolsCfg: [{ hideGroupUserInfo: true }] }));
-        await page.reload();
-        await login(page);
-        await expect(await openAccountInfo(page)).toHaveCount(0);
-        await closeAccountInfo(page);
-        await logout(page);
+        await test.step('With hideGroupUserInfo the admin sees no groups', async() => {
+            await routeLocalConfig(page, (served) => withPluginCfg(served, 'Login', { toolsCfg: [{ hideGroupUserInfo: true }] }));
+            await page.reload();
+            await login(page);
+            await expect(await openAccountInfo(page)).toHaveCount(0);
+            await expect(page.locator('.ms-user-details-table')).not.toContainText('Groups');
+            await closeAccountInfo(page);
+            await logout(page);
+        });
 
-        await login(page, user.name, password);
-        await expect(await openAccountInfo(page)).toHaveCount(0);
+        await test.step('With hideGroupUserInfo the user sees no groups', async() => {
+            await login(page, user.name, password);
+            await expect(await openAccountInfo(page)).toHaveCount(0);
+            await expect(page.locator('.ms-user-details-table')).not.toContainText('Groups');
+        });
     });
 });
