@@ -91,7 +91,7 @@ Keep `tomcat.port`, `tomcat.version`, `backend.debug.args`, `cargo.version`, `ma
     </dependencyManagement>
 ```
 
-If your project manages libraries of its own there, keep those entries after the import and remove only the ones MapStore already manages (Jackson, Guava, `jsr305`, Spring, Log4j, ...). Keep also the entries where the project uses a different version on purpose, for instance `slf4j-api` 2 where MapStore uses 1.7: without the entry the project gets MapStore's version.
+If your project manages libraries of its own there, keep those entries after the import and remove only the ones MapStore already manages (Jackson, Guava, `jsr305`, Spring, Log4j, ...). Entries added in the past only to settle duplicates between the overlays, such as a pinned `slf4j-api`, are not needed anymore: remove them together with the dependencies that went with them (for instance `log4j-slf4j2-impl` in a module of the project), so that the WAR has MapStore's libraries and one SLF4J binding. Keep an entry only when the project needs a different version.
 
 **1.4** Add the repository where MapStore's root `pom.xml` is published, if the file does not have it:
 
