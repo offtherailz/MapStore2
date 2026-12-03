@@ -111,17 +111,15 @@ This steps have to be followed always when preparing a new release.
   - Use workflow from `branch` **YYYY.XX.xx** (the release branch)
   - Version to release **YYYY.XX.mm** (version **without** the `v` prefix)
   - Previous Version of the release **YYYY.XX.mm** (the effective number of the previous release, without the `v` prefix) for correct full changelog link generation
-- [ ] Launch [MapStore2-Stable-Releaser](http://build.geosolutionsgroup.com/view/MapStore/job/MapStore/view/MapStore%20Stable/job/MapStore2-Stable-Releaser/) Jenkins job with
-  - **branch**: **vYYYY.XX.mm** (the version tag name, e.g. v2024.01.01)
-  - **ms2Version**: **YYYY.XX.mm** (version **without** the `v` prefix)
-- [ ] Wait the end of the 2 process
+- [ ] Wait for the process to complete. It also publishes the Docker image `geosolutionsit/mapstore2:YYYY.XX.mm` on [docker hub](https://hub.docker.com/r/geosolutionsit/mapstore2/tags)
 
-When the processes are finished, the release is ready to be published on github in draft mode.
+When the process is finished, the release is ready to be published on github in draft mode.
 
 - [ ] Open the new release in draft from [here](https://github.com/geosolutions-it/MapStore2/releases)
-- [ ] Update the link to Docker in the release notes with the link to the latest stable release (search the new tag on [docker hub](https://hub.docker.com/r/geosolutionsit/mapstore2/tags) )
 - [ ] Update the description of the release details
 - [ ] Publish the release
+  - Keep **Set as the latest release** checked for a normal release. **Uncheck** it for a maintenance release of an old stable branch (a newer `YYYY.XX` is already released)
+- [ ] Check that the [`Docker Latest Tag`](https://github.com/geosolutions-it/MapStore2/actions/workflows/docker_latest.yml) workflow, started by the publication, has finished. It moves the `latest` tag of the Docker image to `YYYY.XX.mm` only when the release is the latest one
 
 ## Update ReadTheDocs
 

@@ -1,0 +1,67 @@
+name: Docker Latest Tag
+
+# Moves the `latest` tag of the Docker Hub image to the image of the release
+# that GitHub marks as latest. The image geosolutionsit/mapstore2:<version>
+# is published by create_release.yml; here it is only re-tagged, so `latest`
+# and `<version>` share the same digest.
+on:
+  release:
+    # `edited` covers a release set as latest after its publication
+    types: [released, edited]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to tag as `latest`, already on Docker Hub. (format: `YYYY.MM.mm`)'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: geosolutionsit/mapstore2
+
+jobs:
+  tag-latest:
+    if: ${{ github.repository == 'geosolutions-it/MapStore2' }}
+    concurrency: docker-latest
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Resolve version to tag"
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            version="${INPUT_VERSION#v}"
+          else
+            # A maintenance release of an old stable branch is published without
+            # "Set as the latest release", so it is not the one returned here.
+            latest_tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+            if [ "$latest_tag" != "$RELEASE_TAG" ]; then
+              echo "Release $RELEASE_TAG is not the latest one ($latest_tag): \`latest\` tag not moved." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            version="${RELEASE_TAG#v}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: "Login to Docker Hub"
+        if: ${{ steps.resolve.outputs.version != '' }}
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: "Set up Docker Buildx"
+        if: ${{ steps.resolve.outputs.version != '' }}
+        uses: docker/setup-buildx-action@v4
+      - name: "Tag image as latest"
+        if: ${{ steps.resolve.outputs.version != '' }}
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          # copies the manifest, without pulling or rebuilding the image
+          docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:${VERSION}"
+          digest=$(docker buildx imagetools inspect "${IMAGE}:latest" --format '{{json .Manifest.Digest}}')
+          echo "\`${IMAGE}:latest\` now points to \`${IMAGE}:${VERSION}\` (${digest})" >> "$GITHUB_STEP_SUMMARY"
