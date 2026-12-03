@@ -72,8 +72,8 @@ The backend is a Maven multi-module project, built from the root `pom.xml` (see 
 | `backend/geostore/src/web/app` | `geostore-webapp` | GeoStore web application (WAR) |
 | `backend/proxy` | `http_proxy` | HTTP proxy web application (WAR) |
 | `backend/services` | `mapstore-services` | MapStore backend services (configuration, extensions, ...) |
-| `backend/web` | `mapstore-webapp` | MapStore backend WAR: includes `geostore-webapp` and `http_proxy` as overlays |
+| `backend/web` | `mapstore-webapp` | MapStore backend WAR: the classes and resources of `geostore-webapp`, `http_proxy` and MapStore, without libraries. Its POM lists the libraries |
 | `backend/printing` | `mapstore-print` | Printing extension bundle (`printingbundle` profile) |
-| `product` | `mapstore-product` | The final `mapstore.war`, made of `mapstore-webapp` and the front-end |
+| `product` | `mapstore-product` | The final `mapstore.war`: `mapstore-webapp` overlaid, its libraries as dependencies, the default configuration and the front-end. A MapStore project is assembled the same way |
 
 <!-- TODO(review): the one-line descriptions of core/security and services were inferred from package names; check them. -->

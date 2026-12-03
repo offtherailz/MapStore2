@@ -44,7 +44,7 @@ GeoStore and the HTTP proxy, formerly in the [geostore](https://github.com/geoso
 
 #### Update a MapStore project
 
-A project no longer overlays `geostore-webapp` and `http_proxy`. It overlays `mapstore-webapp` only, which already contains both, and takes the libraries from its POM. The versions of the libraries come from MapStore's root `pom.xml`, so the lists of jars to exclude from the overlays are not needed anymore.
+A project no longer overlays `geostore-webapp` and `http_proxy`. It overlays `mapstore-webapp` only, which already contains the classes and resources of both and no libraries, and takes the libraries from its POM. MapStore itself is assembled the same way. The versions of the libraries come from MapStore's root `pom.xml`, so the lists of jars to exclude from the overlays are not needed anymore.
 
 ##### 1. `pom.xml` (in the root folder of your project)
 
@@ -141,7 +141,7 @@ If your project manages libraries of its own there, keep those entries after the
 +    </dependency>
 ```
 
-**2.2** Remove the `<version>` of the dependencies managed by MapStore: `mapstore-services`, `junit`, `mockito-core`, `jakarta.servlet-api` and, in the `printing` profile, `print-lib`. Do the same for the GeoStore modules (`geostore-model`, `geostore-services-api`, ...), in any module of the project that uses them. Remove also the `jackson-bom` dependency and the whole `<dependencyManagement>` block of the `printing` profile.
+**2.2** Remove the `<version>` of the dependencies managed by MapStore: `mapstore-services`, `junit`, `mockito-core`, `jakarta.servlet-api` and, in the `printing` profile, `print-lib`. Do the same for the GeoStore modules (`geostore-model`, `geostore-services-api`, ...), in any module of the project that uses them. Remove also the `jackson-bom` dependency and the whole `<dependencyManagement>` block of the `printing` profile. The `<exclusions>` of `print-lib` can go too: Maven settles the libraries it shares with the rest of the WAR.
 
 ```diff
      <dependency>
@@ -172,9 +172,6 @@ If your project manages libraries of its own there, keep those entries after the
 +                    <overlay>
 +                        <groupId>it.geosolutions.mapstore</groupId>
 +                        <artifactId>mapstore-webapp</artifactId>
-+                        <excludes>
-+                            <exclude>WEB-INF/lib/*</exclude>
-+                        </excludes>
 +                    </overlay>
                  </overlays>
 ```
