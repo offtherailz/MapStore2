@@ -97,4 +97,48 @@ psql -v ON_ERROR_STOP=1 --username postgres --dbname gisdata <<-EOSQL
     INSERT INTO e2e_multigeom (name, geom, area) VALUES
         ('Roma area', ST_SetSRID(ST_MakePoint(12.4964, 41.9028), 4326),
             ST_SetSRID(ST_MakeEnvelope(12.4, 41.8, 12.6, 42.0), 4326));
+
+    -- One column per kind of value the attribute table edits and filters in its own way,
+    -- open to WFS-T. The notes of the first row are longer than any column is wide.
+    CREATE TABLE e2e_types (
+        id serial PRIMARY KEY,
+        label varchar(64),
+        amount integer,
+        day date,
+        hour time,
+        moment timestamp,
+        notes text,
+        geom geometry(Point, 4326)
+    );
+    INSERT INTO e2e_types (label, amount, day, hour, moment, notes, geom) VALUES
+        ('Type 1', 10, '2024-01-01', '08:00:00', '2024-01-01T08:00:00',
+            'A long note that does not fit in the width of its column, so the attribute table has to cut it and show it whole in a tooltip',
+            ST_SetSRID(ST_MakePoint(12.4964, 41.9028), 4326)),
+        ('Type 2', 20, '2024-01-02', '10:00:00', '2024-01-02T10:00:00', 'Short', ST_SetSRID(ST_MakePoint(9.1900, 45.4642), 4326)),
+        ('Type 3', 30, '2024-01-03', '12:00:00', '2024-01-03T12:00:00', 'Short', ST_SetSRID(ST_MakePoint(14.2681, 40.8518), 4326)),
+        ('Type 4', 40, '2024-01-04', '14:00:00', '2024-01-04T14:00:00', 'Short', ST_SetSRID(ST_MakePoint(11.2558, 43.7696), 4326));
+
+    -- Polygons to draw next to, open to WFS-T, and the ones of another layer to snap to.
+    CREATE TABLE e2e_areas (
+        id serial PRIMARY KEY,
+        name varchar(64),
+        geom geometry(Polygon, 4326)
+    );
+    INSERT INTO e2e_areas (name, geom) VALUES
+        ('Area 1', ST_SetSRID(ST_MakeEnvelope(10.0, 42.0, 10.4, 42.4), 4326));
+    CREATE TABLE e2e_buildings (
+        id serial PRIMARY KEY,
+        name varchar(64),
+        geom geometry(Polygon, 4326)
+    );
+    INSERT INTO e2e_buildings (name, geom) VALUES
+        ('Building 1', ST_SetSRID(ST_MakeEnvelope(10.8, 42.0, 11.2, 42.4), 4326));
+
+    -- Its area is restricted to a range by seed-geoserver.sh, open to WFS-T.
+    CREATE TABLE e2e_validation (
+        id serial PRIMARY KEY,
+        name varchar(64),
+        area integer,
+        geom geometry(Point, 4326)
+    );
 EOSQL

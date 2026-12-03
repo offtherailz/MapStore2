@@ -18,7 +18,7 @@ GS_USER="${GEOSERVER_ADMIN_USER:-admin}"
 GS_PASSWORD="${GEOSERVER_ADMIN_PASSWORD:-geoserver}"
 WORKSPACE="e2e"
 STORE="gisdata"
-LAYERS=(e2e_points e2e_edit e2e_events e2e_stats e2e_empty e2e_multigeom e2e_styled)
+LAYERS=(e2e_points e2e_edit e2e_events e2e_stats e2e_empty e2e_multigeom e2e_styled e2e_types e2e_areas e2e_buildings e2e_validation)
 # Layers published from another table: e2e_styled is the cities layer whose styles the
 # style editor suite creates and deletes, so the other suites keep the default one.
 declare -A NATIVE=([e2e_styled]=e2e_points)
@@ -186,7 +186,7 @@ fi
 # Anonymous WFS-T on the editing tables only: MapStore sends the transactions without
 # GeoServer credentials.
 ACL="$(curl -sS -u "${GS_USER}:${GS_PASSWORD}" "${GS_URL}/rest/security/acl/layers.json")"
-for layer in e2e_edit e2e_stats; do
+for layer in e2e_edit e2e_stats e2e_types e2e_areas e2e_validation; do
     if [[ "$ACL" == *"${WORKSPACE}.${layer}.w"* ]]; then
         echo "  write rule of ${WORKSPACE}:${layer} already present"
     else

@@ -5,7 +5,8 @@ version: "3.8"
 #
 # It adapts the developer-oriented auth stack to an automated run:
 #   - the WAR comes from the Maven build output instead of a hand-copied ./mapstore.war
-#   - Keycloak imports the committed sample realm, so no realm-mapstore.json has to be created
+#   - Keycloak imports the realm generated from the committed sample (E2E_KEYCLOAK_REALM,
+#     see e2e-docker.sh), so no realm-mapstore.json has to be created
 #   - the datadir is the generated per-profile one (DATADIR_PATH, see e2e-docker.sh)
 
 #   - containers are renamed with an e2e- prefix, so the stack does not clash with a
@@ -33,5 +34,5 @@ services:
   keycloak:
     container_name: e2e-keycloak
     volumes:
-      - ./docker/keycloak/realm-mapstore.sample.json:/opt/keycloak/data/import/realm-mapstore.json:ro
+      - "${E2E_KEYCLOAK_REALM:?run the stack through e2e-docker.sh}:/opt/keycloak/data/import/realm-mapstore.json:ro"
       - keycloak_data:/opt/keycloak/data

@@ -15,6 +15,7 @@ import {
 } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { insertFeature, deleteFeatures, findFeatures } from './api/wfs.js';
+import { mapPixels } from './helpers/pixels.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
 
@@ -45,6 +46,11 @@ async function columnX(page, column) {
 
 /** Quick filter cell of a column, below its header. */
 async function filterCell(page, column) {
+    // Bringing a filter into view scrolls its row alone: it is put back under the columns.
+    await page.locator('.react-grid-HeaderRow').evaluateAll((headerRows) => {
+        const { scrollLeft } = document.querySelector('.react-grid-Canvas');
+        headerRows.forEach((headerRow) => { headerRow.scrollLeft = scrollLeft; });
+    });
     const x = await columnX(page, column);
     const cells = page.locator('.react-grid-HeaderRow').nth(1).locator('.react-grid-HeaderCell');
     const count = await cells.count();
@@ -120,6 +126,88 @@ async function removeSelected(page, count) {
     await dialog.getByRole('button', { name: 'Delete' }).click();
 }
 
+/** Colour of the ring drawn around the features selected in the table. */
+const HIGHLIGHT = '#3075e9';
+
+/** Position in the page of a point of the map, given the one at the centre of the viewport. */
+async function mapPosition(page, [lon, lat], [centerLon, centerLat], zoom) {
+    const mercator = (x, y) => [x * 20037508.34 / 180, Math.log(Math.tan((90 + y) * Math.PI / 360)) * 6378137];
+    const resolution = 156543.03392804097 / 2 ** zoom;
+    const box = await page.locator('.ol-viewport').boundingBox();
+    const [x, y] = mercator(lon, lat);
+    const [centerX, centerY] = mercator(centerLon, centerLat);
+
+    return [box.x + box.width / 2 + (x - centerX) / resolution, box.y + box.height / 2 - (y - centerY) / resolution];
+}
+
+/** Button of the table that filters by the features picked on the map, and clears that filter. */
+const mapSelection = (page) => page.locator('.featuregrid-geometry-filter');
+
+/** Names of the fixture cities listed by the table, sorted. */
+const cities = (page) => rows(page).evaluateAll((elements, names) => elements
+    .map((element) => names.find((name) => element.textContent.includes(name)))
+    .sort(), FIXTURE_FEATURES);
+
+/** Notes of the first row of e2e_types, wider than their column. */
+const LONG_NOTES = 'A long note that does not fit in the width of its column, so the attribute table has to cut it and show it whole in a tooltip';
+
+const closeTable = (page) => grid(page).locator('button:has(.glyphicon-1-close)').last().click();
+const header = (page, column) => page.locator('.react-grid-HeaderCell').filter({ hasText: new RegExp(`^${column}$`) }).first();
+const columnWidth = async(page, column) => Math.round((await header(page, column).boundingBox()).width);
+
+/** Editor of the cell being edited: a date and time picker for the temporal columns. */
+const cellEditor = (page) => page.locator('.rdg-editor-container');
+
+/** Day of the month shown by an open calendar. */
+const calendarDay = (page, day) => page.locator('.rw-calendar-grid td:not(.rw-off-range)').filter({ hasText: new RegExp(`^${day}$`) }).first();
+
+/** Fills the value of a date or time quick filter and applies it. */
+async function quickFilterDate(page, column, value) {
+    const cell = await filterCell(page, column);
+    const input = cell.locator('input.rw-input');
+    await input.fill(value);
+    await input.press('Enter');
+}
+
+/** Shows a month of 2024 in a calendar, going through its view of the months of a year. */
+async function showMonthOf2024(page, calendar, month) {
+    await calendar.locator('.rw-btn-view').click();
+    while (Number(await calendar.locator('.rw-btn-view').innerText()) > 2024) {
+        const year = await calendar.locator('.rw-btn-view').innerText();
+        await calendar.locator('.rw-btn-left').click();
+        await expect(calendar.locator('.rw-btn-view')).not.toHaveText(year);
+    }
+    await calendar.getByRole('gridcell', { name: `${month} 2024` }).click();
+    await expect(calendar.locator('.rw-btn-view')).toHaveText(`${month} 2024`);
+}
+
+/** Picks the days of a month of 2024 as start and end of a range quick filter, set to the `><` operator. */
+async function quickFilterDayRange(page, column, month, startDay, endDay) {
+    const cell = await filterCell(page, column);
+    await cell.locator('button').last().click();
+    const picker = page.locator('.picker-container.range');
+    for (const [tab, day] of [['Start', startDay], ['End', endDay]]) {
+        await picker.locator('.range-tab').filter({ hasText: tab }).click();
+        const calendar = picker.locator('.rw-calendar').filter({ visible: true }).first();
+        await showMonthOf2024(page, calendar, month);
+        await calendar.locator('td:not(.rw-off-range)').filter({ hasText: new RegExp(`^${day}$`) }).first().click();
+    }
+}
+
+/** Scrolls the table sideways until a column is in view. */
+async function showColumn(page, column) {
+    const left = await header(page, column).evaluate((element) => parseInt(element.style.left, 10));
+    await page.locator('.react-grid-Canvas').evaluate((canvas, scrollLeft) => { canvas.scrollLeft = scrollLeft; }, Math.max(0, left - 400));
+    await expect(header(page, column)).toBeInViewport({ ratio: 1 });
+}
+
+/** Leaves the cell being edited by clicking another cell of its row, which keeps the value picked. */
+async function leaveCell(page, rowLocator, column = 'label') {
+    const box = await rowLocator.boundingBox();
+    await page.mouse.click(await columnX(page, column), box.y + box.height / 2);
+    await expect(cellEditor(page)).toHaveCount(0);
+}
+
 describeIfFeature('geoserverIntegration', 'Attribute table', () => {
     test.beforeEach(async({ page }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
@@ -193,22 +281,91 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         });
     });
 
-    test('Snapping is offered while editing', fromScenario('Maps/TOC/Attribute_Table — Support Editing with snapping (@GH-7869)'), async({ page, data }) => {
-        const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_edit')]) });
+    test.describe('Snapping', () => {
+        const name = `E2E snap ${Date.now()}`;
 
-        await openMapViewer(page, map.id);
-        await openAttributeTable(page, 'e2e_edit');
-        await toolbar(page, 'fg-edit-mode').click();
-        const snap = toolbar(page, 'snap-button');
-        await expect(snap).toBeVisible();
-        await snap.click();
-        await expect(snap).toHaveClass(/active|success/);
+        test.afterEach(async() => {
+            await deleteFeatures('e2e_areas', 'name', name);
+        });
+
+        test('A polygon is drawn snapping to the vertices of its layer and of another one', fromScenario('Maps/TOC/Attribute_Table — Support Editing with snapping (@GH-7869)'), async({ page, data }) => {
+            // The south east corner of the area and the south west one of the building, 0.4 degrees apart.
+            const areaCorner = [10.4, 42.0];
+            const buildingCorner = [10.8, 42.0];
+            const center = [10.6, 41.9];
+            const config = mapConfig([background(), fixtureTableLayer('e2e_areas'), fixtureTableLayer('e2e_buildings')]);
+            config.map.center = { x: center[0], y: center[1], crs: 'EPSG:4326' };
+            config.map.zoom = 9;
+            const map = await data.map({ data: config });
+            const snap = toolbar(page, 'snap-button');
+            const settings = snap.locator('xpath=following-sibling::ul');
+            const openSettings = async() => {
+                await snap.locator('xpath=following-sibling::button').click();
+                await expect(settings).toBeVisible();
+            };
+
+            await openMapViewer(page, map.id);
+            await openAttributeTable(page, 'e2e_areas');
+            await toolbar(page, 'fg-edit-mode').click();
+            await expect(snap).toBeVisible();
+            await snap.click();
+            await expect(snap).toHaveClass(/active|success/);
+
+            await openSettings();
+            const tolerance = settings.locator('input[type="number"]');
+            await expect(tolerance).toHaveValue('10');
+            await tolerance.fill('20');
+            await expect(tolerance).toHaveValue('20');
+            await page.keyboard.press('Escape');
+
+            await toolbar(page, 'fg-add-feature').click();
+            await openCell(page, rows(page).first(), 'name');
+            await page.keyboard.type(name);
+            await page.keyboard.press('Enter');
+            await toolbar(page, 'fg-draw-feature').click();
+
+            // Each click falls 14 pixels off the corner, out of the default tolerance and within
+            // the new one: snapping moves the vertex onto the corner.
+            const [areaX, areaY] = await mapPosition(page, areaCorner, center, 9);
+            await page.mouse.move(areaX + 12, areaY - 8, { steps: 4 });
+            await page.mouse.click(areaX + 12, areaY - 8);
+
+            await openSettings();
+            await settings.locator('.Select-control').click();
+            await page.locator('.Select-option').filter({ hasText: /^e2e_buildings$/ }).click();
+            await page.keyboard.press('Escape');
+
+            const [buildingX, buildingY] = await mapPosition(page, buildingCorner, center, 9);
+            await page.mouse.move(buildingX - 12, buildingY - 8, { steps: 4 });
+            await page.mouse.click(buildingX - 12, buildingY - 8);
+            const [apexX, apexY] = await mapPosition(page, [10.6, 42.1], center, 9);
+            await page.mouse.dblclick(apexX, apexY);
+            await expect(toolbar(page, 'fg-delete-geometry')).toBeVisible();
+            await saveChanges(page);
+
+            const vertices = async() => (await findFeatures('e2e_areas', 'name', name))[0]?.geometry?.coordinates?.[0]?.slice(0, 2);
+            await expect.poll(vertices, { timeout: 20000 }).toEqual([areaCorner, buildingCorner]);
+        });
     });
 
     test('Editing can be disabled for a layer', fromScenario('Maps/TOC/Attribute_Table — Attribute Table in read only mode (@GH-9180)'), async({ page, data }) => {
-        const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_edit')]) });
+        // Centred on Torino, the feature of the layer, to identify it with a click.
+        const config = mapConfig([background(), fixtureTableLayer('e2e_edit')]);
+        config.map.center = { x: 7.6869, y: 45.0703, crs: 'EPSG:4326' };
+        config.map.zoom = 10;
+        const map = await data.map({ data: config });
+        const identify = page.locator('.identify-active');
+        const identifyCenter = async() => {
+            const box = await page.locator('.ol-viewport').boundingBox();
+            await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+            await expect(identify.getByText('name = Torino')).toBeVisible({ timeout: 20000 });
+        };
 
         await openMapViewer(page, map.id);
+        await identifyCenter();
+        await expect(identify.locator('button:has(.glyphicon-pencil)')).toHaveCount(1);
+        await identify.locator('.ms-close').click();
+
         await openLayersDrawer(page);
         await selectLayerNode(page, 'e2e_edit');
         await layerToolbarButton(page, 'wrench').click();
@@ -219,6 +376,11 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await expect(grid(page)).toBeVisible({ timeout: 30000 });
         await expect(toolbar(page, 'fg-search')).toBeVisible();
         await expect(toolbar(page, 'fg-edit-mode')).toHaveCount(0);
+
+        await closeTable(page);
+        await identifyCenter();
+        await expect(identify.locator('button:has(.glyphicon-info-sign)')).toHaveCount(1);
+        await expect(identify.locator('button:has(.glyphicon-pencil)')).toHaveCount(0);
     });
 
     test('Hidden columns are kept with the map', fromScenario('Maps/TOC/Attribute_Table — Configure hidden columns (@GH-9219 @GH-10570)'), async({ page, data }) => {
@@ -226,6 +388,19 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
 
         await openMapViewer(page, map.id);
         await openAttributeTable(page, FIXTURE_LAYER_TITLE);
+
+        const initial = await columnWidth(page, 'name');
+        const handle = await header(page, 'name').locator('.react-grid-HeaderCell__draggable').boundingBox();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x + handle.width / 2 + 120, handle.y + handle.height / 2, { steps: 6 });
+        await page.mouse.up();
+        await expect.poll(() => columnWidth(page, 'name')).toBeGreaterThan(initial + 100);
+        const resized = await columnWidth(page, 'name');
+        await rows(page).first().hover();
+        await page.mouse.wheel(0, 60);
+        expect(await columnWidth(page, 'name')).toBe(resized);
+
         await toolbar(page, 'fg-grid-settings').click();
         await page.getByRole('checkbox', { name: 'category' }).uncheck();
         await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: /^category$/ })).toHaveCount(0);
@@ -236,6 +411,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await openAttributeTable(page, FIXTURE_LAYER_TITLE);
         await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: /^name$/ }).first()).toBeVisible();
         await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: /^category$/ })).toHaveCount(0);
+        expect(await columnWidth(page, 'name')).toBe(resized);
     });
 
     test('The features are filtered by the viewport', fromScenario('Maps/TOC/Attribute_Table — Filter data with the current viewport'), async({ page, data }) => {
@@ -254,6 +430,11 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
 
         await page.getByRole('combobox', { name: 'Scale:' }).selectOption('5');
         await expect(rows(page)).toHaveCount(FIXTURE_FEATURES.length, { timeout: 20000 });
+
+        // Zooming in again leaves only Rome in view, and in the table.
+        await page.getByRole('combobox', { name: 'Scale:' }).selectOption('11');
+        await expect(rows(page)).toHaveCount(1, { timeout: 20000 });
+        await expect(row(page, 'Roma')).toBeVisible();
     });
 
     test('The map shows only the features of the quick filter when synced', fromScenario('Maps/TOC/Attribute_Table — Sync map with filter'), async({ page, data }) => {
@@ -275,24 +456,59 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await openMapViewer(page, map.id);
         await openAttributeTable(page, FIXTURE_LAYER_TITLE);
         const start = await zoom();
+        expect(await mapPixels(page, HIGHLIGHT, 15)).toBe(0);
         await row(page, 'Roma').locator('.glyphicon-zoom-to').click();
         await expect.poll(zoom, { timeout: 20000 }).toBeGreaterThan(start);
+        // The feature is selected, and a ring is drawn around it on the map.
+        await expect(row(page, 'Roma')).toHaveClass(/row-selected/);
+        await expect.poll(() => mapPixels(page, HIGHLIGHT, 15), { timeout: 20000 }).toBeGreaterThan(20);
     });
 
-    test('A feature clicked on the map filters the table', fromScenario('Maps/TOC/Attribute_Table — Attribute Table filter with click on map a feature/Alt + Mouse/Ctrl + click features in map'), async({ page, data }) => {
+    test('Features picked on the map filter the table', fromScenario('Maps/TOC/Attribute_Table — Attribute Table filter with click on map a feature/Alt + Mouse/Ctrl + click features in map'), async({ page, data }) => {
+        // Rome at the centre and Florence above it, clear of the table that covers the bottom of the map.
+        const rome = [12.4964, 41.9028];
         const config = mapConfig([background(), fixtureLayer()]);
-        config.map.center = { x: 12.4964, y: 41.9028, crs: 'EPSG:4326' };
-        config.map.zoom = 10;
+        config.map.center = { x: rome[0], y: rome[1], crs: 'EPSG:4326' };
+        config.map.zoom = 7;
         const map = await data.map({ data: config });
 
         await openMapViewer(page, map.id);
         await openAttributeTable(page, FIXTURE_LAYER_TITLE);
-        await page.locator('.react-grid-HeaderRow').nth(1).locator('button:has(.glyphicon-map-marker), .glyphicon-map-marker').first().click();
-        // The table covers the bottom of the map only: Rome stays at the centre of the viewport.
-        const box = await page.locator('.ol-viewport').boundingBox();
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        await expect(rows(page)).toHaveCount(1, { timeout: 20000 });
-        await expect(row(page, 'Roma')).toBeVisible();
+        const onRome = await mapPosition(page, rome, rome, 7);
+        const onFlorence = await mapPosition(page, [11.2558, 43.7696], rome, 7);
+        const clear = async() => {
+            await mapSelection(page).locator('.glyphicon-remove-sign').click();
+            await expect.poll(() => cities(page), { timeout: 20000 }).toEqual([...FIXTURE_FEATURES].sort());
+        };
+
+        await test.step('A click', async() => {
+            await mapSelection(page).click();
+            await page.mouse.click(...onRome);
+            await expect.poll(() => cities(page), { timeout: 20000 }).toEqual(['Roma']);
+            await clear();
+        });
+
+        await test.step('An area drawn holding Alt', async() => {
+            await mapSelection(page).click();
+            await page.keyboard.down('Alt');
+            await page.mouse.move(onFlorence[0] - 30, onFlorence[1] - 30);
+            await page.mouse.down();
+            await page.mouse.move(onRome[0] + 30, onRome[1] + 30, { steps: 8 });
+            await page.mouse.up();
+            await page.keyboard.up('Alt');
+            await expect.poll(() => cities(page), { timeout: 20000 }).toEqual(['Firenze', 'Roma']);
+            await clear();
+        });
+
+        await test.step('Clicks holding Ctrl', async() => {
+            await mapSelection(page).click();
+            await page.keyboard.down('Control');
+            await page.mouse.click(...onRome);
+            await expect.poll(() => cities(page), { timeout: 20000 }).toEqual(['Roma']);
+            await page.mouse.click(...onFlorence);
+            await page.keyboard.up('Control');
+            await expect.poll(() => cities(page), { timeout: 20000 }).toEqual(['Firenze', 'Roma']);
+        });
     });
 
     test('Quick filters compare numbers and dates and find empty values', fromScenario('Maps/TOC/Attribute_Table — Time range filtering for Attribute Table quick filter (@GH-9706)'), async({ page, data }) => {
@@ -370,12 +586,174 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
         await openAppTarget(page, `#/context/${context.name}`);
         await openAttributeTable(page, 'e2e_edit');
         await toolbar(page, 'fg-edit-mode').click();
-        await openCell(page, row(page, 'Torino'), 'category');
-        await page.keyboard.press('ControlOrMeta+a');
+        await toolbar(page, 'fg-add-feature').click();
+        await expect(rows(page)).toHaveCount(2);
+        // The new feature is the first row.
+        await openCell(page, rows(page).first(), 'category');
         await page.keyboard.type('Mi', { delay: 100 });
-        await expect(page.getByText('Milano').first()).toBeVisible({ timeout: 20000 });
-        // Nothing is saved: the fixture row keeps its value.
+        await expect(page.locator('.rw-list-option').filter({ visible: true })).toHaveText(['Milano'], { timeout: 20000 });
+        // Nothing is saved.
         await page.keyboard.press('Escape');
+    });
+
+    test('The table opens, a quick filter finds a feature and long values show a tooltip', fromScenario('Maps/TOC/Attribute_Table — View Attribute Table (@GH-9553)'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([background(), fixtureLayer(), fixtureTableLayer('e2e_types')]) });
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, FIXTURE_LAYER_TITLE);
+        await expect(rows(page)).toHaveCount(FIXTURE_FEATURES.length);
+
+        await quickFilter(page, 'name', 'Mil');
+        await expect(rows(page)).toHaveCount(1, { timeout: 20000 });
+        await expect(row(page, 'Milano')).toBeVisible();
+
+        await closeTable(page);
+        await openAttributeTable(page, 'e2e_types');
+        await expect(rows(page)).toHaveCount(4);
+        await expect(page.getByRole('tooltip')).toHaveCount(0);
+        await page.locator('.react-grid-Cell').filter({ hasText: LONG_NOTES }).first().hover();
+        await expect(page.getByRole('tooltip')).toHaveText(LONG_NOTES);
+    });
+
+    test.describe('Dates and times', () => {
+        const label = `E2E types ${Date.now()}`;
+
+        test.beforeEach(async() => {
+            await insertFeature('e2e_types', { label, amount: 5, day: '2024-02-01', hour: '09:00:00', moment: '2024-02-01T09:00:00' }, [10.5, 44.5]);
+        });
+
+        test.afterEach(async() => {
+            await deleteFeatures('e2e_types', 'label', label);
+        });
+
+        test('A date and a time are edited with their pickers and by typing', fromScenario('Maps/TOC/Attribute_Table — Edit Attribute Table (@GH-9956 @GH-11489)'), async({ page, data }) => {
+            const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_types')]) });
+
+            await openMapViewer(page, map.id);
+            await openAttributeTable(page, 'e2e_types');
+            await quickFilter(page, 'label', label);
+            await expect(rows(page)).toHaveCount(1);
+            await toolbar(page, 'fg-edit-mode').click();
+
+            await test.step('Date from the calendar', async() => {
+                await openCell(page, row(page, label), 'day');
+                await cellEditor(page).getByRole('button', { name: 'Select Date' }).click();
+                await calendarDay(page, 15).click();
+                await leaveCell(page, row(page, label));
+                await expect(row(page, label)).toContainText('2024-02-15Z');
+            });
+
+            await test.step('Time from the list', async() => {
+                await showColumn(page, 'hour');
+                await openCell(page, row(page, label), 'hour');
+                await cellEditor(page).getByRole('button', { name: 'Select Time' }).click();
+                await page.locator('.dateTime-picker-hours .rw-list-option').filter({ hasText: /^2:30 AM$/ }).click();
+                await leaveCell(page, row(page, label), 'day');
+                await expect(row(page, label)).toContainText('02:30:00Z');
+            });
+
+            await test.step('Time typed in the cell', async() => {
+                await openCell(page, row(page, label), 'hour');
+                await page.keyboard.press('ControlOrMeta+a');
+                await page.keyboard.type('11:45:00');
+                await page.keyboard.press('Enter');
+                await expect(row(page, label)).toContainText('11:45:00Z');
+            });
+
+            await saveChanges(page);
+            await expect.poll(async() => (await findFeatures('e2e_types', 'label', label))[0]?.properties, { timeout: 20000 })
+                // GeoServer writes a time in GeoJSON as that time of the first day of 1970.
+                .toMatchObject({ day: '2024-02-15Z', hour: '1970-01-01T11:45:00Z', moment: '2024-02-01T09:00:00Z' });
+        });
+    });
+
+    test('Quick filters compare dates, times and their ranges', fromScenario('Maps/TOC/Attribute_Table — Time range filtering for Attribute Table quick filter (@GH-9706)'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_types')]) });
+        const labels = () => rows(page).evaluateAll((elements) => elements.map((element) => /Type \d/.exec(element.textContent)?.[0]).sort());
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, 'e2e_types');
+        await expect(rows(page)).toHaveCount(4);
+
+        await test.step('A number', async() => {
+            await quickFilterOperator(page, 'amount', '>');
+            await quickFilter(page, 'amount', '20');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 3', 'Type 4']);
+            await quickFilter(page, 'amount', '');
+            await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
+        });
+
+        await test.step('A date and a range of dates', async() => {
+            await quickFilterOperator(page, 'day', '>');
+            await quickFilterDate(page, 'day', '01/02/2024');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 3', 'Type 4']);
+
+            await quickFilterOperator(page, 'day', '><');
+            await quickFilterDayRange(page, 'day', 'January', '02', '03');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 2', 'Type 3']);
+            // The field of a range cannot be typed in: another operator gives it back.
+            await quickFilterOperator(page, 'day', '=');
+            await quickFilterDate(page, 'day', '');
+            await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
+        });
+
+        await test.step('A time', async() => {
+            await quickFilterOperator(page, 'hour', '>');
+            await quickFilterDate(page, 'hour', '11:00:00');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 3', 'Type 4']);
+            await quickFilterDate(page, 'hour', '');
+            await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
+        });
+
+        await test.step('A date with its time', async() => {
+            await quickFilterOperator(page, 'moment', '>');
+            await quickFilterDate(page, 'moment', '01/02/2024 11:00:00');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 3', 'Type 4']);
+            await quickFilterDate(page, 'moment', '');
+            await expect(rows(page)).toHaveCount(4, { timeout: 20000 });
+        });
+
+        await test.step('A text equal to a value', async() => {
+            await quickFilterOperator(page, 'label', '=');
+            await quickFilter(page, 'label', 'Type 2');
+            await expect.poll(labels, { timeout: 20000 }).toEqual(['Type 2']);
+        });
+    });
+
+    test('A value out of the range of its attribute is reported', fromScenario('Maps/TOC/Attribute_Table — Range validation error (@GH-11812)'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_validation')]) });
+
+        // The GeoServer of the stack does not describe value restrictions: the range of the
+        // area is added to its description of the feature type.
+        await page.route(/DescribeFeatureType/i, async(route) => {
+            const response = await route.fetch();
+            const description = await response.json();
+            if (description.featureTypes?.[0]?.typeName !== 'e2e_validation') {
+                return route.fulfill({ response });
+            }
+            description.featureTypes[0].properties = description.featureTypes[0].properties
+                .map((property) => property.name === 'area' ? { ...property, restriction: { minInclusive: 0, maxInclusive: 100000 } } : property);
+
+            return route.fulfill({ response, json: description });
+        });
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, 'e2e_validation');
+        await toolbar(page, 'fg-edit-mode').click();
+        await toolbar(page, 'fg-add-feature').click();
+        await expect(rows(page)).toHaveCount(1);
+        const area = rows(page).first().locator('.react-grid-Cell').filter({ hasText: '-45' });
+        const warning = area.locator('.glyphicon-exclamation-mark');
+
+        await openCell(page, rows(page).first(), 'area');
+        await page.keyboard.type('-45');
+        await page.keyboard.press('Enter');
+        await expect(area).toHaveCount(1);
+        await expect(area).toHaveClass(/\binvalid\b/);
+        await expect(warning).toHaveCount(1);
+        await warning.hover();
+        await expect(page.getByRole('tooltip'))
+            .toHaveText(/^The value must be greater than or equal to 0 and less than or equal to 100000\.\s*The value can be null\.$/);
     });
 
     test.describe('Non spatial layer', () => {
@@ -407,6 +785,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await expect(row(page, 'Lazio')).toBeVisible();
             await expect(toolbar(page, 'fg-viewportFilter-button')).toHaveCount(0);
             await expect(toolbar(page, 'fg-grid-map-filter')).toHaveCount(0);
+            await expect(toolbar(page, 'fg-zoom-all')).toHaveCount(0);
             await expect(page.locator('.react-grid-Row .glyphicon-zoom-to')).toHaveCount(0);
 
             await toolbar(page, 'fg-edit-mode').click();
@@ -440,7 +819,157 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await toolbar(page, 'fg-edit-mode').click();
             await selectRow(row(page, `${region} edited`));
             await removeSelected(page, 1);
+            await expect(row(page, `${region} edited`)).toHaveCount(0, { timeout: 20000 });
             await expect.poll(async() => (await findFeatures('e2e_stats', 'region', `${region} edited`)).length, { timeout: 20000 }).toBe(0);
+        });
+    });
+});
+
+/** Vector layer whose features carry their own attributes, as an imported file does. */
+function vectorLayer(title, name, features) {
+    return {
+        type: 'vector',
+        id: `e2e_${title.replace(/\W+/g, '_').toLowerCase()}`,
+        name,
+        title,
+        visibility: true,
+        features: features.map(([properties, geometry], id) => ({ type: 'Feature', id, properties, geometry }))
+    };
+}
+
+const point = (coordinates) => ({ type: 'Point', coordinates });
+const line = (coordinates) => ({ type: 'LineString', coordinates });
+
+const citiesLayer = (name = 'e2e_cities') => vectorLayer('E2E vector cities', name, [
+    [{ city: 'Genova', pop: 560000 }, point([8.93, 44.41])],
+    [{ city: 'Pisa', pop: 90000 }, point([10.4, 43.72])],
+    [{ city: 'Lucca', pop: 89000 }, point([10.5, 43.84])]
+]);
+const riversLayer = (name = 'e2e_rivers') => vectorLayer('E2E vector rivers', name, [
+    [{ river: 'Arno', length_km: 241 }, line([[11.7, 43.87], [10.28, 43.68]])],
+    [{ river: 'Serchio', length_km: 126 }, line([[10.3, 44.2], [10.27, 43.78]])]
+]);
+
+/** Titles of the attribute columns of the table, in their order. */
+const columns = async(page) => (await page.locator('.react-grid-HeaderRow').first().locator('.react-grid-HeaderCell').allInnerTexts())
+    .map((title) => title.trim())
+    .filter(Boolean);
+
+/** Values of a row, one per attribute column. */
+const values = async(rowLocator) => (await rowLocator.locator('.react-grid-Cell').allInnerTexts())
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+describeIfFeature('vectorAttributeTable', 'Attribute table of vector layers', () => {
+    test.beforeEach(async({ page }) => {
+        await login(page);
+    });
+
+    test('The features of a vector layer are listed with their attributes', async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([citiesLayer()]) });
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, 'E2E vector cities');
+        expect(await columns(page)).toEqual(['city', 'pop']);
+        await expect(rows(page)).toHaveCount(3);
+        expect(await values(row(page, 'Genova'))).toEqual(['Genova', '560,000']);
+        expect(await values(row(page, 'Pisa'))).toEqual(['Pisa', '90,000']);
+        expect(await values(row(page, 'Lucca'))).toEqual(['Lucca', '89,000']);
+    });
+
+    test('Two vector layers with the same name show their own attributes', async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([citiesLayer('places'), riversLayer('places')]) });
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, 'E2E vector cities');
+        expect(await columns(page)).toEqual(['city', 'pop']);
+        await expect(rows(page)).toHaveCount(3);
+        await closeTable(page);
+
+        await openAttributeTable(page, 'E2E vector rivers');
+        await expect(rows(page)).toHaveCount(2);
+        expect(await columns(page)).toEqual(['river', 'length_km']);
+        expect(await values(row(page, 'Arno'))).toEqual(['Arno', '241']);
+        expect(await values(row(page, 'Serchio'))).toEqual(['Serchio', '126']);
+    });
+
+    test('An attribute of a vector layer is edited and a feature is deleted', async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([citiesLayer()]) });
+        const save = async() => {
+            await toolbar(page, 'fg-save-feature').click();
+            await expect(toolbar(page, 'fg-save-feature')).toBeHidden({ timeout: 20000 });
+        };
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, 'E2E vector cities');
+        await toolbar(page, 'fg-edit-mode').click();
+        await editCell(page, 'Pisa', 'city', 'Livorno');
+        await save();
+        await expect(rows(page)).toHaveCount(3);
+        expect(await values(row(page, 'Livorno'))).toEqual(['Livorno', '90,000']);
+        expect(await values(row(page, 'Genova'))).toEqual(['Genova', '560,000']);
+        expect(await values(row(page, 'Lucca'))).toEqual(['Lucca', '89,000']);
+        await expect(row(page, 'Pisa')).toHaveCount(0);
+
+        await selectRow(row(page, 'Genova'));
+        await removeSelected(page, 1);
+        await expect(rows(page)).toHaveCount(2, { timeout: 20000 });
+        await expect(row(page, 'Genova')).toHaveCount(0);
+
+        // The table reads the features of the layer again when it is opened.
+        await closeTable(page);
+        await openAttributeTable(page, 'E2E vector cities');
+        await expect(rows(page)).toHaveCount(2);
+        expect(await values(row(page, 'Livorno'))).toEqual(['Livorno', '90,000']);
+        expect(await values(row(page, 'Lucca'))).toEqual(['Lucca', '89,000']);
+    });
+
+    test.describe('Together with a layer of a service', () => {
+        test.skip(() => !hasFeature('geoserverDb'), 'Requires feature geoserverDb');
+
+        test('The filter of a WMS layer lists its attributes after a vector layer was browsed', async({ page, data }) => {
+            const map = await data.map({ data: mapConfig([background(), fixtureLayer(), citiesLayer()]) });
+
+            await openMapViewer(page, map.id);
+            await openAttributeTable(page, 'E2E vector cities');
+            await expect(rows(page)).toHaveCount(3);
+            await closeTable(page);
+
+            await openLayersDrawer(page);
+            await selectLayerNode(page, FIXTURE_LAYER_TITLE);
+            await layerToolbarButton(page, 'filter-layer').click();
+            await expect(page.locator('#query-toolbar-query')).toBeVisible();
+            await page.getByText('of the following conditions:').locator('xpath=ancestor::*[.//button][1]').locator('button:has(.glyphicon-plus)').click();
+            await page.locator('.filter-field-row .filter-field-attribute .rw-dropdownlist').filter({ visible: true }).last().click();
+            await expect(page.locator('.rw-list-option').filter({ visible: true })).toHaveText(['id', 'name', 'category', 'population']);
+        });
+
+        test('The table of a WMS layer lists its features after a vector layer was browsed', async({ page, data }) => {
+            const map = await data.map({ data: mapConfig([background(), fixtureLayer(), citiesLayer()]) });
+
+            await openMapViewer(page, map.id);
+            await openAttributeTable(page, 'E2E vector cities');
+            await expect(rows(page)).toHaveCount(3);
+            await closeTable(page);
+
+            await openAttributeTable(page, FIXTURE_LAYER_TITLE);
+            await expect(rows(page)).toHaveCount(FIXTURE_FEATURES.length);
+            expect(await columns(page)).toEqual(['id', 'name', 'category', 'population']);
+            expect(await cities(page)).toEqual([...FIXTURE_FEATURES].sort());
+        });
+
+        test('The table of a vector layer opens after the one of a WMS layer', async({ page, data }) => {
+            const map = await data.map({ data: mapConfig([background(), fixtureLayer(), citiesLayer()]) });
+
+            await openMapViewer(page, map.id);
+            await openAttributeTable(page, FIXTURE_LAYER_TITLE);
+            await expect(rows(page)).toHaveCount(FIXTURE_FEATURES.length);
+            await closeTable(page);
+
+            await openAttributeTable(page, 'E2E vector cities');
+            await expect(rows(page)).toHaveCount(3);
+            expect(await columns(page)).toEqual(['city', 'pop']);
+            await expect(page.locator('.ol-viewport')).toBeVisible();
         });
     });
 });
