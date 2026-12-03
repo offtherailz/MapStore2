@@ -22,15 +22,17 @@ export default defineConfig({
     workers: process.env.CI ? 1 : 1,
     reporter: [
         ['html', { outputFolder: path.join(process.cwd(), 'reports', 'html'), open: 'never' }],
+        ['json', { outputFile: path.join(process.cwd(), 'reports', 'results.json') }],
         ['list']
     ],
     use: {
         baseURL,
         // MapStore follows the language of the browser and the suites assert English texts.
         locale: 'en-US',
-        trace: 'on-first-retry',
+        // E2E_TRACE=on and E2E_VIDEO=on record every test, to review a run step by step.
+        trace: process.env.E2E_TRACE ?? 'on-first-retry',
         screenshot: 'only-on-failure',
-        video: 'on-first-retry',
+        video: process.env.E2E_VIDEO ?? 'on-first-retry',
         actionTimeout: 15000,
         navigationTimeout: 30000
     },

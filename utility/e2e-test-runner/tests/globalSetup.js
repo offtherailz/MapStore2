@@ -13,6 +13,7 @@
  * that need them are feature-gated anyway.
  */
 
+import { adapter } from './adapter.js';
 import { createGeoStoreClient, FIXTURE_PREFIX } from './api/geostore.js';
 import { createExtensionsClient } from './api/extensions.js';
 import { config } from './config.js';
@@ -136,9 +137,11 @@ async function cleanExtensions() {
 }
 
 async function globalSetup() {
+    await adapter.beforeSetup?.();
     await checkAdministrator();
     await cleanFixtures();
     await cleanExtensions();
+    await adapter.afterSetup?.();
 }
 
 export default globalSetup;

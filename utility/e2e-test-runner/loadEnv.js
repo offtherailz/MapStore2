@@ -53,6 +53,12 @@ function loadE2EEnv() {
         loadEnvFile(envFile);
     }
 
+    // The administrator password can stay in the file the instance was initialized from
+    // (INITIAL_ADMIN_PASSWORD), so it is never copied into an env file.
+    if (!process.env.MS_PASSWORD && process.env.MS_PASSWORD_FILE) {
+        process.env.MS_PASSWORD = fs.readFileSync(process.env.MS_PASSWORD_FILE, 'utf8').trim();
+    }
+
     return { envName, envFile };
 }
 

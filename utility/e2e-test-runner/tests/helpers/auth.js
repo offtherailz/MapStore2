@@ -1,15 +1,16 @@
 import { expect } from '@playwright/test';
 import { config } from '../config.js';
+import { adapter } from '../adapter.js';
 import { openAppTarget, openDropdown } from './navigation.js';
 
 /**
- * Logs in to MapStore2 with the given credentials.
+ * Logs in to MapStore2 with the given credentials, through the login form.
  *
  * @param {import('@playwright/test').Page} page
  * @param {string} username
  * @param {string} password
  */
-async function login(page, username = config.adminUser, password = config.adminPassword) {
+async function formLogin(page, username = config.adminUser, password = config.adminPassword) {
     await openAppTarget(page, '#/');
     const loginEntry = page.getByRole('menuitem', { name: 'Login' });
     await openDropdown(page.locator('#mapstore-login-menu'), loginEntry);
@@ -31,7 +32,7 @@ async function login(page, username = config.adminUser, password = config.adminP
  *
  * @param {import('@playwright/test').Page} page
  */
-async function logout(page) {
+async function menuLogout(page) {
     const logoutEntry = page.locator('[role="menuitem"] .glyphicon-log-out');
     await openDropdown(page.locator('#mapstore-login-menu'), logoutEntry);
     await logoutEntry.click();
@@ -50,12 +51,16 @@ async function closeLoginDialog(page) {
     await expect(dialog).toHaveCount(0);
 }
 
+// A project adapter replaces the functions it signs in and out with, see adapter.js.
+const login = adapter.login ?? formLogin;
+const logout = adapter.logout ?? menuLogout;
+
 /**
  * Signs in unless the session is still valid, e.g. after a page reload.
  *
  * @param {import('@playwright/test').Page} page
  */
-async function ensureSignedIn(page) {
+async function ensureFormSignedIn(page) {
     await openAppTarget(page, '#/');
     await expect(page.locator('#mapstore-login-menu')).toBeVisible({ timeout: 30000 });
     const signedIn = await page.locator('button.dropdown-toggle.btn-success')
@@ -66,5 +71,7 @@ async function ensureSignedIn(page) {
         await login(page);
     }
 }
+
+const ensureSignedIn = adapter.ensureSignedIn ?? ensureFormSignedIn;
 
 export { login, logout, closeLoginDialog, ensureSignedIn };

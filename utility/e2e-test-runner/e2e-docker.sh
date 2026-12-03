@@ -14,6 +14,9 @@
 #   --image     <ref>       Run a published MapStore image instead of a local WAR, e.g.
 #                           geosolutionsit/mapstore2:master-dev (implies --skip-build).
 #                           The ldap profile uses the <ref>-ldap variant
+#   --keep                  Start the stack of one profile and leave it running, without
+#                           running the suites: prints the environment to run them with
+#   --down                  Stop and delete the stack of the profiles (after --keep)
 #   --no-fast-fail          Disable fast-fail on startup errors; wait full timeout
 #   --headed                Run tests in headed (browser visible) mode
 #   -h, --help              Show this help message
@@ -34,10 +37,17 @@
 #   E2E_SERVICES_JSON       Override service URLs, e.g. '{"geoserver":"http://..."}'
 #   E2E_IDENTITIES_JSON     Override the named test identities for the profile
 #   E2E_FEATURES            Override the profile feature gates
+#   E2E_KNOWN_ISSUES        Known issues of the version under test, see tests/config.js
 #   INITIAL_ADMIN_PASSWORD  Password the MapStore administrator is created with on the
 #                           empty database of the stack (default: a disposable test value).
 #                           Also used as MS_PASSWORD by the profiles with a DB user store
 #   MS_USER / MS_PASSWORD   Override the administrator credentials
+#   E2E_MAPSTORE_PORT       Host port of the base, geoserver and geofence stacks (default: 8081)
+#   E2E_GEOSERVER_PORT      Host port of the local GeoServer (default: 8082)
+#   E2E_COMPOSE_EXTRA       Space-separated compose files added after the ones of the profile,
+#                           paths relative to the repository root (e.g. to pin a subnet)
+#   E2E_GEOSERVER_EXTENSIONS  Folder that keeps the GeoServer extension archives between runs
+#                           (default: utility/e2e-test-runner/.tmp/geoserver-extensions)
 #   GEOSERVER_ADMIN_USER    GeoServer administrator, used to seed the PostGIS layer
 #   GEOSERVER_ADMIN_PASSWORD
 #
@@ -55,11 +65,19 @@ PROFILES="base,geoserver,oidc,ldap"
 SKIP_BUILD=false
 IMAGE=""
 FAST_FAIL=true
+KEEP=false
+DOWN=false
 HEADED_MODE=false
 LIST_PROFILES=false
 
+# Host ports of the stacks, read by the compose overlays of the profiles.
+export E2E_MAPSTORE_PORT="${E2E_MAPSTORE_PORT:-8081}"
+export E2E_GEOSERVER_PORT="${E2E_GEOSERVER_PORT:-8082}"
+
 RUNNER_DIR="utility/e2e-test-runner"
 TMP_ROOT="${RUNNER_DIR}/.tmp"
+# Created here, so it belongs to the caller and not to the Docker daemon.
+mkdir -p "${E2E_GEOSERVER_EXTENSIONS:-${TMP_ROOT}/geoserver-extensions}"
 AUTH_ENV_FILE="${RUNNER_DIR}/profiles/auth/.env.e2e"
 
 # The E2E containers are renamed by the profile overlays, so the stack can run next
@@ -75,6 +93,8 @@ while [[ $# -gt 0 ]]; do
         --list-profiles)  LIST_PROFILES=true; shift ;;
         --skip-build)     SKIP_BUILD=true; shift ;;
         --image)          IMAGE="$2"; SKIP_BUILD=true; shift 2 ;;
+        --keep)           KEEP=true; shift ;;
+        --down)           DOWN=true; SKIP_BUILD=true; shift ;;
         --no-fast-fail)   FAST_FAIL=false; shift ;;
         --headed)         HEADED_MODE=true; shift ;;
         -h|--help)
@@ -107,7 +127,7 @@ DB_ADMIN_ENV="MS_USER=admin MS_PASSWORD=${INITIAL_ADMIN_PASSWORD} E2E_LEGACY_ADM
 #     BASE_URL  — MapStore URL the suites run against
 #     ENV_FILE  — compose --env-file, empty when the profile needs none
 #     DATADIR   — true when a generated datadir must be mounted (auth profiles)
-#     WAIT_GS   — wait for GeoServer on 8082 and publish the PostGIS fixture layer
+#     WAIT_GS   — wait for GeoServer and publish the PostGIS fixture layer
 #     WAIT_KC   — wait for the Keycloak realm to be importable
 
 declare -A PROFILE_MAVEN PROFILE_COMPOSE PROFILE_SUITES PROFILE_ENV \
@@ -123,7 +143,7 @@ PROFILE_MAVEN[base]=""
 PROFILE_COMPOSE[base]="$BASE_COMPOSE"
 PROFILE_SUITES[base]="$CORE_SUITES"
 PROFILE_ENV[base]="${DB_ADMIN_ENV} E2E_FEATURES=cesium"
-PROFILE_BASE_URL[base]="http://localhost:8081/mapstore/"
+PROFILE_BASE_URL[base]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[base]=""
 PROFILE_DATADIR[base]=false
 PROFILE_WAIT_GS[base]=false
@@ -132,8 +152,8 @@ PROFILE_WAIT_KC[base]=false
 PROFILE_MAVEN[geoserver]=""
 PROFILE_COMPOSE[geoserver]="$BASE_COMPOSE ${RUNNER_DIR}/profiles/geoserver/docker-compose.e2e.yml"
 PROFILE_SUITES[geoserver]="smoke,geoserver,catalog,map-toc,map-tools,map-services,map-share,context-share,context-templates,search-bar,identify,print,url-params,dashboard,backgrounds,interoperability,attribute-table,export-data,layer-settings,toc-settings,filter-layer,legend,timeline,map-widgets,filter-widgets,dashboard-connections,dashboard-map-widgets,dashboard-data,geostory-media,layer-style,geostory-maps,map-3d"
-PROFILE_ENV[geoserver]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,cesium,printing E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:8082/geoserver\"}"
-PROFILE_BASE_URL[geoserver]="http://localhost:8081/mapstore/"
+PROFILE_ENV[geoserver]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,cesium,printing E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
+PROFILE_BASE_URL[geoserver]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[geoserver]=""
 PROFILE_DATADIR[geoserver]=false
 PROFILE_WAIT_GS[geoserver]=true
@@ -144,8 +164,8 @@ PROFILE_WAIT_KC[geoserver]=false
 PROFILE_MAVEN[geofence]=""
 PROFILE_COMPOSE[geofence]="${PROFILE_COMPOSE[geoserver]} ${RUNNER_DIR}/profiles/geofence/docker-compose.e2e.yml"
 PROFILE_SUITES[geofence]="smoke,rules-manager"
-PROFILE_ENV[geofence]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,geofence E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:8082/geoserver\"}"
-PROFILE_BASE_URL[geofence]="http://localhost:8081/mapstore/"
+PROFILE_ENV[geofence]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,geofence E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
+PROFILE_BASE_URL[geofence]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[geofence]=""
 PROFILE_DATADIR[geofence]=false
 PROFILE_WAIT_GS[geofence]=true
@@ -155,7 +175,7 @@ PROFILE_WAIT_KC[geofence]=false
 PROFILE_MAVEN[oidc]=""
 PROFILE_COMPOSE[oidc]="$AUTH_COMPOSE"
 PROFILE_SUITES[oidc]="smoke,oidc"
-PROFILE_ENV[oidc]="${DB_ADMIN_ENV} E2E_FEATURES=oidc E2E_IDENTITIES_JSON={\"oidcAdmin\":{\"username\":\"kcadmin\",\"password\":\"changeme-kcadmin-pw-123\",\"role\":\"ADMIN\",\"provider\":\"keycloak\"},\"oidcUser\":{\"username\":\"kcuser\",\"password\":\"changeme-kcuser-pw-123\",\"role\":\"USER\",\"provider\":\"keycloak\"}}"
+PROFILE_ENV[oidc]="${DB_ADMIN_ENV} E2E_FEATURES=oidc,oidcSessionCookie E2E_IDENTITIES_JSON={\"oidcAdmin\":{\"username\":\"kcadmin\",\"password\":\"changeme-kcadmin-pw-123\",\"role\":\"ADMIN\",\"provider\":\"keycloak\"},\"oidcUser\":{\"username\":\"kcuser\",\"password\":\"changeme-kcuser-pw-123\",\"role\":\"USER\",\"provider\":\"keycloak\"}}"
 PROFILE_BASE_URL[oidc]="http://localhost/mapstore/"
 PROFILE_ENV_FILE[oidc]="$AUTH_ENV_FILE"
 PROFILE_DATADIR[oidc]=true
@@ -229,8 +249,28 @@ prepare_datadir() {
         oidc)
             # DB user store, no LDAP connection.
             rm -f "$dir/ldap.properties"
+            # refresh_token as a session cookie sent to the backend only (feature oidcSessionCookie).
+            {
+                echo ""
+                echo "keycloakOAuth2Config.refreshTokenCookieMaxAge=-1"
+                echo "keycloakOAuth2Config.refreshTokenCookiePath=/mapstore/rest/geostore"
+            } >> "$dir/mapstore-ovr.properties"
             ;;
     esac
+}
+
+# Copy the sample Keycloak realm with access tokens short enough for the suites that
+# wait for a token to be refreshed or to expire.
+prepare_keycloak_realm() {
+    local realm="${TMP_ROOT}/realm-mapstore.json"
+
+    mkdir -p "$TMP_ROOT"
+    node -e '
+        const fs = require("fs");
+        const realm = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        fs.writeFileSync(process.argv[2], JSON.stringify({ ...realm, accessTokenLifespan: 30 }, null, 2));
+    ' docker/keycloak/realm-mapstore.sample.json "$realm"
+    export E2E_KEYCLOAK_REALM="./${realm}"
 }
 
 # Poll an HTTP endpoint until it answers, failing fast when the container dies.
@@ -326,7 +366,7 @@ wait_mapstore() {
 }
 
 wait_geoserver() {
-    wait_http "GeoServer" "$GEOSERVER_CONTAINER" "http://localhost:8082/geoserver/web/" "${1:-360}" 30
+    wait_http "GeoServer" "$GEOSERVER_CONTAINER" "http://localhost:${E2E_GEOSERVER_PORT}/geoserver/web/" "${1:-600}" 30
 }
 
 # The realm discovery document is the first thing MapStore needs from Keycloak.
@@ -405,6 +445,15 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
         CARGS="$CARGS -f ${RUNNER_DIR}/profiles/image/docker-compose.e2e.yml"
         echo "  MapStore image: $MAPSTORE_IMAGE"
     fi
+    # Overlays of the caller, last so they win over the ones of the profile.
+    for extra in ${E2E_COMPOSE_EXTRA:-}; do
+        CARGS="$CARGS -f $extra"
+    done
+    if [[ "$DOWN" == true ]]; then
+        log "Stopping the stack of profile: $profile"
+        teardown_stack "$CARGS" "$profile"
+        continue
+    fi
     CURRENT_CARGS="$CARGS"  # used by the cleanup trap
     CURRENT_PROFILE="$profile"
 
@@ -431,6 +480,7 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
         prepare_datadir "$profile"
         export DATADIR_PATH="./${TMP_ROOT}/datadir-${profile}"
         echo "  DATADIR_PATH=$DATADIR_PATH"
+        prepare_keycloak_realm
     else
         unset DATADIR_PATH || true
     fi
@@ -463,10 +513,10 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
         if [[ "$STARTUP_OK" == true ]]; then
             # A profile can prepare its GeoServer before the fixture layers are published.
             if [[ -f "${RUNNER_DIR}/profiles/${profile}/seed.sh" ]]; then
-                bash "${RUNNER_DIR}/profiles/${profile}/seed.sh" || STARTUP_OK=false
+                bash "${RUNNER_DIR}/profiles/${profile}/seed.sh" "http://localhost:${E2E_GEOSERVER_PORT}/geoserver" || STARTUP_OK=false
             fi
             log "Publishing the PostGIS fixture layer …"
-            bash "${RUNNER_DIR}/profiles/geoserver/seed-geoserver.sh" || STARTUP_OK=false
+            bash "${RUNNER_DIR}/profiles/geoserver/seed-geoserver.sh" "http://localhost:${E2E_GEOSERVER_PORT}/geoserver" || STARTUP_OK=false
         fi
     fi
 
@@ -479,6 +529,15 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
         continue
     fi
 
+    if [[ "$KEEP" == true ]]; then
+        CURRENT_CARGS=""  # the stack outlives the script
+        pass "Stack of profile '$profile' is running. Run the suites with:"
+        echo "  BASE_URL=${PROFILE_BASE_URL[$profile]} ${PROFILE_ENV[$profile]} \\"
+        echo "    node ${RUNNER_DIR}/bin/e2e-test-runner.js --suites <suites>"
+        echo "Stop it with: $0 --down --profiles $profile"
+        exit 0
+    fi
+
     # ── run tests ─────────────────────────────────────────────────────────────
     log "Running suites: $SUITES"
 
@@ -489,6 +548,7 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
     [[ -n "${MS_USER_STANDARD:-}" ]]     && EXTRA_ENV+=" MS_USER_STANDARD=${MS_USER_STANDARD}"
     [[ -n "${MS_PASSWORD_STANDARD:-}" ]] && EXTRA_ENV+=" MS_PASSWORD_STANDARD=${MS_PASSWORD_STANDARD}"
     [[ -n "${E2E_FEATURES:-}" ]]         && EXTRA_ENV+=" E2E_FEATURES=${E2E_FEATURES}"
+    [[ -n "${E2E_KNOWN_ISSUES:-}" ]]     && EXTRA_ENV+=" E2E_KNOWN_ISSUES=${E2E_KNOWN_ISSUES}"
     [[ -n "${E2E_SERVICES_JSON:-}" ]]    && EXTRA_ENV+=" E2E_SERVICES_JSON=${E2E_SERVICES_JSON}"
     [[ -n "${E2E_IDENTITIES_JSON:-}" ]]  && EXTRA_ENV+=" E2E_IDENTITIES_JSON=${E2E_IDENTITIES_JSON}"
 

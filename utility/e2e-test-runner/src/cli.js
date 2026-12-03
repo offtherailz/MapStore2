@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 function parseArgs(argv) {
     const options = {
         subset: '',
+        exclude: '',
+        all: false,
         grep: '',
         project: '',
         headed: false,
@@ -26,6 +28,17 @@ function parseArgs(argv) {
         if (arg === '--suites') {
             options.subset = argv[index + 1] || '';
             index += 1;
+            continue;
+        }
+
+        if (arg === '--exclude') {
+            options.exclude = argv[index + 1] || '';
+            index += 1;
+            continue;
+        }
+
+        if (arg === '--all') {
+            options.all = true;
             continue;
         }
 
@@ -85,10 +98,11 @@ function parseArgs(argv) {
 }
 
 function usage() {
-    console.log('Usage: e2e-test-runner [--suites auth,smoke] [--project chromium] [--headed] [--ui] [--grep "text"] [--list] [--suites-file path] [--config path] [extra playwright args]');
+    console.log('Usage: e2e-test-runner [--suites auth,smoke | --all] [--exclude ldap,oidc] [--project chromium] [--headed] [--ui] [--grep "text"] [--list] [--suites-file path] [--config path] [extra playwright args]');
     console.log('Example: e2e-test-runner --suites auth --project chromium');
     console.log('Example: E2E_ENV=qa e2e-test-runner --suites smoke --headed');
     console.log('Default: without --suites it runs preconfigured default/active suites');
+    console.log('All: --all runs every active suite; --exclude leaves suites out of the selection');
     console.log('List suites: e2e-test-runner --list-suites');
 }
 
@@ -175,12 +189,14 @@ function runCli(argv, runtime = {}) {
     const suites = suitesConfig.suites || {};
     const requestedSuites = parseSubsetList(options.subset);
     // when opening the interactive UI without an explicit suite filter, show all active suites
-    const useAllActive = !requestedSuites.length && (options.ui || options.headed);
-    const selectedSuiteNames = requestedSuites.length
+    const useAllActive = !requestedSuites.length && (options.all || options.ui || options.headed);
+    const excludedSuites = parseSubsetList(options.exclude);
+    const selectedSuiteNames = (requestedSuites.length
         ? requestedSuites
         : useAllActive
             ? Object.entries(suites).filter(([, s]) => s?.active).map(([name]) => name)
-            : getDefaultSuiteNames(suitesConfig);
+            : getDefaultSuiteNames(suitesConfig)
+    ).filter((name) => !excludedSuites.includes(name));
 
     if (!selectedSuiteNames.length) {
         usage();

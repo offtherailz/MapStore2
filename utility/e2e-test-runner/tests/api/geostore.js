@@ -7,6 +7,7 @@
  */
 
 import { request } from '@playwright/test';
+import { apiContextOptions } from '../adapter.js';
 import { config } from '../config.js';
 
 /** Resource categories handled by the homepage. */
@@ -22,10 +23,6 @@ function restBaseUrl(baseURL = config.baseURL) {
     const base = baseURL.endsWith('/') ? baseURL : `${baseURL}/`;
 
     return `${base}rest/geostore/`;
-}
-
-function basicAuth(username, password) {
-    return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 }
 
 /** GeoStore wraps lists differently per endpoint; normalize to a plain array. */
@@ -86,12 +83,9 @@ async function createGeoStoreClient({ username, password, baseURL } = {}) {
 
     // Accept is set per request, not on the context: GeoStore answers the id of a
     // created resource as text/plain and rejects a JSON-only Accept with 406.
-    const context = await request.newContext({
-        baseURL: restBaseUrl(baseURL),
-        extraHTTPHeaders: {
-            Authorization: basicAuth(user, secret)
-        }
-    });
+    const context = await request.newContext(
+        await apiContextOptions({ username: user, password: secret, baseURL: restBaseUrl(baseURL) })
+    );
 
     async function expectOk(response, action) {
         if (!response.ok()) {
@@ -241,6 +235,15 @@ async function createGeoStoreClient({ username, password, baseURL } = {}) {
     }
 
     async function getGroupByName(groupName) {
+        // A user store that does not find groups by name (e.g. an LDAP directory) still
+        // lists the groups of the signed in user, with the same ids.
+        const details = await json('users/user/details').catch(() => undefined);
+        const own = [details?.User?.groups?.group ?? []].flat().find((group) => group.groupName === groupName);
+
+        if (own) {
+            return own;
+        }
+
         const body = await json(`usergroups/group/name/${encodeURIComponent(groupName)}`);
 
         return body?.UserGroup ?? body;

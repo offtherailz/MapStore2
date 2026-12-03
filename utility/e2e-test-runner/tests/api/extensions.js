@@ -6,6 +6,7 @@
  */
 
 import { request } from '@playwright/test';
+import { apiContextOptions } from '../adapter.js';
 import { config } from '../config.js';
 
 /** Prefix of the extensions installed by the suites; plugin names allow no separator. */
@@ -16,12 +17,9 @@ function baseUrl() {
 }
 
 async function createExtensionsClient() {
-    const context = await request.newContext({
-        baseURL: baseUrl(),
-        extraHTTPHeaders: {
-            Authorization: `Basic ${Buffer.from(`${config.adminUser}:${config.adminPassword}`).toString('base64')}`
-        }
-    });
+    const context = await request.newContext(
+        await apiContextOptions({ username: config.adminUser, password: config.adminPassword, baseURL: baseUrl() })
+    );
 
     /** @returns {Promise<string[]>} names of the installed extensions */
     async function list() {

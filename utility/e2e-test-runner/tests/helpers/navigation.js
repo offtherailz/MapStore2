@@ -1,6 +1,13 @@
 import { expect } from '@playwright/test';
 import { config } from '../config.js';
 
+// Hash of the home page. A project whose #/ opens something else sets its own, e.g. #/home.
+const HOME_HASH = process.env.E2E_HOME_HASH ?? '#/';
+
+function homeTarget(target) {
+    return target === '#/' || target === '#' ? HOME_HASH : target;
+}
+
 function normalizeBase(baseURL) {
     const base = new URL(baseURL);
 
@@ -24,11 +31,7 @@ function resolveAppUrl(target, baseURL = config.baseURL) {
         return source.toString();
     }
 
-    if (target.startsWith('#') || target.startsWith('?')) {
-        return new URL(target, base.toString()).toString();
-    }
-
-    return new URL(target, base.toString()).toString();
+    return new URL(homeTarget(target), base.toString()).toString();
 }
 
 /**

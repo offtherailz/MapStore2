@@ -108,6 +108,13 @@ jobs:
       - name: Prepare the checkout
         run: bash ci/prepare-checkout.sh mapstore runner
 
+      - name: Cache GeoServer extensions
+        if: matrix.profile == 'geoserver' || matrix.profile == 'geofence'
+        uses: actions/cache@v4
+        with:
+          path: mapstore/utility/e2e-test-runner/.tmp/geoserver-extensions
+          key: geoserver-extensions-${{ matrix.profile }}-${{ hashFiles('runner/utility/e2e-test-runner/profiles/geoserver/docker-compose.e2e.yml', 'runner/utility/e2e-test-runner/profiles/geofence/docker-compose.e2e.yml') }}
+
       - name: Install Chromium
         working-directory: mapstore
         run: npx --prefix utility/e2e-test-runner playwright install --with-deps chromium

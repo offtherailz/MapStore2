@@ -10,12 +10,24 @@
 const KNOWN_FEATURES = [
     'ldap',                  // LDAP user store (WAR built with -Pldap)
     'oidc',                  // OpenID Connect provider configured (Keycloak sample)
+    'oidcSessionCookie',     // that provider keeps refresh_token as a session cookie on rest/geostore
     'geoserverIntegration',  // a GeoServer is reachable and preconfigured in the catalog
     'geoserverDb',           // that GeoServer publishes the PostGIS fixture layer
+    'geofence',              // that GeoServer has GeoFence, for the Rules Manager
+    'vectorAttributeTable',  // attribute table of vector layers (not in every version)
     'cesium',                // 3D viewer available
     'printing',              // printing module deployed
-    'rulesManager',          // GeoFence rules manager available
     'mobile'                 // run the mobile-viewport variants
+];
+
+/**
+ * Defects of MapStore that only some versions have. A test of the affected behaviour is
+ * expected to fail (`test.fail`) when E2E_KNOWN_ISSUES lists the issue, and to pass
+ * otherwise, so the same suites run on a version with the defect and on one without.
+ */
+const KNOWN_ISSUES = [
+    'widgetMaximize',     // #12984: maximizing a widget on a map crashes the application
+    'searchAfterSaveAs'   // a search result does not zoom the map right after Save as
 ];
 
 function parseList(value) {
@@ -93,6 +105,10 @@ const config = {
     legacyAdminPassword: process.env.E2E_LEGACY_ADMIN_PASSWORD ?? ''
 };
 
+function hasKnownIssue(name) {
+    return parseList(process.env.E2E_KNOWN_ISSUES).includes(name);
+}
+
 function hasFeature(name) {
     return Boolean(environment.features[name]);
 }
@@ -117,6 +133,8 @@ function getResource(name) {
 
 export {
     KNOWN_FEATURES,
+    KNOWN_ISSUES,
+    hasKnownIssue,
     environment,
     config,
     hasFeature,

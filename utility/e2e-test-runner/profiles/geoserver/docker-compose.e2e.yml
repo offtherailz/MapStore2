@@ -33,8 +33,12 @@ services:
       # The base image ships none of them.
       INSTALL_EXTENSIONS: "true"
       STABLE_EXTENSIONS: "wps,csw,querylayer,wmts-multi-dimensional,sldservice"
+    volumes:
+      # The extensions are downloaded at startup, unless their archive is already here:
+      # the folder is kept between runs (and cached by the nightly workflow).
+      - "${E2E_GEOSERVER_EXTENSIONS:-./utility/e2e-test-runner/.tmp/geoserver-extensions}:/opt/additional_libs"
     ports:
-      - "8082:8080"
+      - "${E2E_GEOSERVER_PORT:-8082}:8080"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/geoserver/web/ || exit 1"]
       interval: 10s

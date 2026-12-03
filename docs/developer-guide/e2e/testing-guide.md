@@ -150,6 +150,9 @@ E2E_ENV_FILE=.env.customer-acme npx @mapstore/e2e-test-runner --suites auth
 | `E2E_IDENTITIES_JSON` | JSON map of named identities, for example `{"ldapUser":{"username":"ldapuser","password":"…","role":"USER"}}` |
 | `MS_USER_STANDARD` | Non-admin user for LDAP / mixed-auth tests, exposed as the `standardUser` identity |
 | `MS_PASSWORD_STANDARD` | Password for `MS_USER_STANDARD` |
+| `E2E_ADAPTER` | Module of a project built on MapStore that replaces sign in, the authentication of the API clients and adds its own setup, see [Projects built on MapStore](#projects-built-on-mapstore) |
+| `E2E_HOME_HASH` | Hash of the home page when it is not `#/` (for example `#/home`) |
+| `E2E_TRACE`, `E2E_VIDEO` | Playwright `trace` and `video` modes; `on` records every test, to [review a run](#reviewing-a-run-scenario-by-scenario) |
 
 ---
 
@@ -321,6 +324,66 @@ same command runs on every version. This happens only inside the disposable Dock
 (`E2E_LEGACY_ADMIN_PASSWORD` is set by the script, never by default).
 
 On failure the script saves Docker logs to `e2e-docker-logs-<profile>.txt` and continues with remaining profiles before exiting non-zero.
+
+Options for a machine that already runs other stacks:
+
+| Variable | Purpose |
+| --- | --- |
+| `E2E_MAPSTORE_PORT` | Host port of the `base`, `geoserver` and `geofence` stacks (default `8081`) |
+| `E2E_GEOSERVER_PORT` | Host port of the local GeoServer (default `8082`) |
+| `E2E_COMPOSE_EXTRA` | Space-separated compose files added after the ones of the profile, for example to give the network a fixed subnet |
+
+`--image <ref>` runs a published MapStore image instead of building the WAR, for example the
+nightly `geosolutionsit/mapstore2:master-dev`:
+
+```bash
+npm run e2e:docker -- --profiles base,geoserver --image geosolutionsit/mapstore2:master-dev
+```
+
+---
+
+### Projects built on MapStore
+
+A project with its own login, home page or plugins runs the same suites without copying
+them. It keeps a small folder with:
+
+- a copy of this runner at a fixed commit (for example in `.mapstore-runner`);
+- a Playwright configuration that sets the environment and exports the one of the runner;
+- when sign in is not the MapStore login form, an adapter module (`E2E_ADAPTER`) exporting
+  any of `login(page, username, password)`, `logout(page)`, `ensureSignedIn(page)`,
+  `apiContextOptions({ username, password, baseURL })` (options of the Playwright request
+  context of the API clients, in place of Basic authentication), `beforeSetup()` and
+  `afterSetup()` (run around the global setup);
+- its own suites manifest and specs for what only the project has, importing `test`,
+  `expect` and `fromScenario` from `tests/fixtures.js` of the runner.
+
+```bash
+# every active suite of the runner, except the ones that do not apply to the project
+node .mapstore-runner/bin/e2e-test-runner.js --suites-file .mapstore-runner/suites.json \
+    --config playwright.config.js --all --exclude accounts,auth,ldap,oidc
+```
+
+---
+
+### Reviewing a run scenario by scenario
+
+Every test names the scenarios of the functional test plan it covers (`fromScenario`). The
+JSON report of a run (`reports/results.json`) and the Cucumber feature files of the plan
+give a page with each scenario next to its tests: the steps of the scenario, the steps the
+test executed, the outcome and the recordings. The reviewer marks each scenario as checked;
+the marks are kept in the browser and can be saved to a file.
+
+```bash
+# record a video and a trace of every test
+E2E_TRACE=on E2E_VIDEO=on npm run e2e:docker -- --profiles base --skip-build
+
+node utility/e2e-test-runner/scripts/scenario-report.mjs \
+    --features <folder of the .feature files> \
+    --results base=reports/results.json \
+    --out reports/review.html
+```
+
+`--results` can be repeated, one per profile.
 
 #### Manual Docker steps (without the script)
 
