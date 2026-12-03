@@ -1,6 +1,6 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { config } from '../config.js';
-import { adapter } from '../adapter.js';
+import { adapter, supports } from '../adapter.js';
 import { openAppTarget, openDropdown } from './navigation.js';
 
 /** The account menu toggle turns green (btn-success) only while a user is signed in. */
@@ -93,6 +93,7 @@ async function menuLogout(page) {
  * @param {import('@playwright/test').Page} page
  */
 async function closeLoginDialog(page) {
+    test.skip(!supports('loginForm'), 'No MapStore login dialog here');
     const dialog = page.locator('[role="dialog"]').filter({ has: page.getByRole('heading', { name: 'Login' }) });
 
     await dialog.getByRole('button', { name: 'Close' }).first().click();

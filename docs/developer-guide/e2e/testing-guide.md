@@ -356,7 +356,9 @@ them. It keeps a small folder with:
   any of `login(page, username, password)`, `logout(page)`, `ensureSignedIn(page)`,
   `apiContextOptions({ username, password, baseURL })` (options of the Playwright request
   context of the API clients, in place of Basic authentication), `beforeSetup()` and
-  `afterSetup()` (run around the global setup);
+  `afterSetup()` (run around the global setup), and `unsupported`, the list of what the
+  project does not have (`accounts`: users and groups created in GeoStore; `loginForm`: the
+  MapStore login dialog), whose tests are skipped;
 - its own suites manifest and specs for what only the project has, importing `test`,
   `expect` and `fromScenario` from `tests/fixtures.js` of the runner.
 

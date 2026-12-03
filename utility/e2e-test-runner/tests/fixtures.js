@@ -7,6 +7,7 @@
  */
 
 import { test as base, expect } from '@playwright/test';
+import { supports } from './adapter.js';
 import { createGeoStoreClient, uniqueName } from './api/geostore.js';
 import { hasFeature } from './config.js';
 import { contextPayload } from './helpers/content.js';
@@ -154,6 +155,7 @@ const test = base.extend({
             },
 
             user: async(overrides = {}) => {
+                base.skip(!supports('accounts'), 'Users are not created in GeoStore here');
                 const name = overrides.name ?? uniqueName(bundle, 'user');
                 const user = await api.createUser({
                     name,
@@ -168,6 +170,7 @@ const test = base.extend({
             },
 
             group: async(overrides = {}) => {
+                base.skip(!supports('accounts'), 'Groups are not created in GeoStore here');
                 const group = await api.createGroup({
                     groupName: overrides.groupName ?? uniqueName(bundle, 'group'),
                     ...overrides
