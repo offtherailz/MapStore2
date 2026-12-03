@@ -35,13 +35,12 @@ The profile adds the `geostore-rest-auditing` library to the GeoStore web applic
 
 ### MapStore project
 
-A [MapStore project](mapstore-projects.md) uses the published `geostore-webapp`, which does not contain the module. Add the library as a dependency of the `web` module of the project (`web/pom.xml`):
+A [MapStore project](mapstore-projects.md) takes the GeoStore libraries from `mapstore-webapp`, which does not include the module. Add the library as a dependency of the `web` module of the project (`web/pom.xml`). The version comes from MapStore's root `pom.xml`, imported by the project:
 
 ```xml
 <dependency>
   <groupId>it.geosolutions.geostore</groupId>
   <artifactId>geostore-rest-auditing</artifactId>
-  <version>${mapstore.version}</version>
 </dependency>
 ```
 

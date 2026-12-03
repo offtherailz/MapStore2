@@ -38,61 +38,173 @@ GeoStore and the HTTP proxy, formerly in the [geostore](https://github.com/geoso
 | `it.geosolutions.mapstore:mapstore-java` | `it.geosolutions.mapstore:mapstore-backend` |
 | `it.geosolutions.geostore:geostore-webapp:2.x` | `it.geosolutions.geostore:geostore-webapp:3.0.0-SNAPSHOT` (same version as MapStore) |
 
+- Projects overlay `mapstore-webapp` only and receive its libraries as Maven dependencies: see [Update a MapStore project](#update-a-mapstore-project).
 - The PostgreSQL driver is declared by `mapstore-webapp`. It used to come with the published `geostore-webapp`; the WAR contains it as before.
 - GeoStore and the HTTP proxy keep their GPL-3.0 license, while the rest of MapStore is BSD-2-Clause: see the `LICENSE` files in `backend/geostore` and `backend/proxy`.
 
 #### Update a MapStore project
 
-In the root `pom.xml` of the project, replace the three version properties with a single one:
+A project no longer overlays `geostore-webapp` and `http_proxy`. It overlays `mapstore-webapp` only, which already contains both, and takes the libraries from its POM. The versions of the libraries come from MapStore's root `pom.xml`, so the lists of jars to exclude from the overlays are not needed anymore.
+
+##### 1. `pom.xml` (in the root folder of your project)
+
+**1.1** In `<properties>`, replace the three version properties with a single one. It is the only version to change at the next updates:
 
 ```diff
--        <mapstore-services.version>1.14-SNAPSHOT</mapstore-services.version>
--        <geostore-webapp.version>2.8-SNAPSHOT</geostore-webapp.version>
--        <http_proxy.version>1.8-SNAPSHOT</http_proxy.version>
+-        <mapstore-services.version>1.13.1</mapstore-services.version>
+-        <geostore-webapp.version>2.7.1</geostore-webapp.version>
+-        <http_proxy.version>1.7.1</http_proxy.version>
 +        <mapstore.version>3.0.0-SNAPSHOT</mapstore.version>
 ```
 
-In `web/pom.xml`, use it for the three dependencies, and change the proxy's `groupId` both in the dependency and in its WAR overlay:
+**1.2** Remove the properties that only held the version of a library managed by MapStore. In a project created from the template they are:
+
+```diff
+-        <jackson.version>2.22.4</jackson.version>
+-        <guava.version>33.7.2-jre</guava.version>
+-        <jsr305.version>3.0.2</jsr305.version>
+-        <spring.version>7.0.9</spring.version>
+-        <spring.security.version>7.1.1</spring.security.version>
+-        <jakarta.servlet-api.version>6.0.0</jakarta.servlet-api.version>
+-        <jaxws-api.version>4.0.3</jaxws-api.version>
+-        <junit.version>4.13.2</junit.version>
+-        <mockito-core.version>4.0.0</mockito-core.version>
+-        <print-lib.version>2.5.3</print-lib.version>
+```
+
+Keep `tomcat.port`, `tomcat.version`, `backend.debug.args`, `cargo.version`, `maven-resources-plugin.version` and `maven-war-plugin.version`: they configure the build of the project.
+
+**1.3** Replace the content of `<dependencyManagement>` with the import of MapStore's root `pom.xml`:
+
+```xml
+    <dependencyManagement>
+        <dependencies>
+            <!-- library versions used by MapStore, so the WAR ships the same ones -->
+            <dependency>
+                <groupId>it.geosolutions.mapstore</groupId>
+                <artifactId>mapstore-root</artifactId>
+                <version>${mapstore.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+```
+
+If your project manages libraries of its own there, keep those entries after the import and remove only the ones MapStore already manages (Jackson, Guava, `jsr305`, Spring, Log4j, ...).
+
+**1.4** Add the repository where MapStore's root `pom.xml` is published, if the file does not have it:
+
+```xml
+    <repositories>
+        <repository>
+            <id>geosolutions</id>
+            <name>GeoSolutions Repository</name>
+            <url>https://maven.geo-solutions.it</url>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+```
+
+##### 2. `web/pom.xml`
+
+**2.1** Replace the `geostore-webapp` and `http_proxy` dependencies with `mapstore-webapp`, declared twice: the `war` is overlaid, the `pom` brings its libraries.
+
+```diff
+-    <dependency>
+-      <groupId>it.geosolutions.geostore</groupId>
+-      <artifactId>geostore-webapp</artifactId>
+-      <version>${geostore-webapp.version}</version>
+-      <type>war</type>
+-      <scope>runtime</scope>
+-    </dependency>
+-    <dependency>
+-      <groupId>proxy</groupId>
+-      <artifactId>http_proxy</artifactId>
+-      <version>${http_proxy.version}</version>
+-      <type>war</type>
+-      <scope>runtime</scope>
+-    </dependency>
++    <dependency>
++      <groupId>it.geosolutions.mapstore</groupId>
++      <artifactId>mapstore-webapp</artifactId>
++      <type>war</type>
++      <scope>runtime</scope>
++    </dependency>
++    <dependency>
++      <groupId>it.geosolutions.mapstore</groupId>
++      <artifactId>mapstore-webapp</artifactId>
++      <type>pom</type>
++      <scope>runtime</scope>
++    </dependency>
+```
+
+**2.2** Remove the `<version>` of the dependencies managed by MapStore: `mapstore-services`, `junit`, `mockito-core`, `jakarta.servlet-api` and, in the `printing` profile, `print-lib`. Remove also the `jackson-bom` dependency and the whole `<dependencyManagement>` block of the `printing` profile.
 
 ```diff
      <dependency>
          <groupId>it.geosolutions.mapstore</groupId>
          <artifactId>mapstore-services</artifactId>
 -        <version>${mapstore-services.version}</version>
-+        <version>${mapstore.version}</version>
-     </dependency>
-     <dependency>
-       <groupId>it.geosolutions.geostore</groupId>
-       <artifactId>geostore-webapp</artifactId>
--      <version>${geostore-webapp.version}</version>
-+      <version>${mapstore.version}</version>
-       <type>war</type>
-       <scope>runtime</scope>
-     </dependency>
-     <dependency>
--      <groupId>proxy</groupId>
-+      <groupId>it.geosolutions.proxy</groupId>
-       <artifactId>http_proxy</artifactId>
--      <version>${http_proxy.version}</version>
-+      <version>${mapstore.version}</version>
-       <type>war</type>
-       <scope>runtime</scope>
      </dependency>
 ```
+
+**2.3** In the configuration of the `maven-war-plugin`, replace the two overlays with one:
 
 ```diff
-                     <overlay>
+                 <overlays>
+-                    <overlay>
+-                        <groupId>it.geosolutions.geostore</groupId>
+-                        <artifactId>geostore-webapp</artifactId>
+-                        <excludes>
+-                            ...
+-                        </excludes>
+-                    </overlay>
+-                    <overlay>
 -                        <groupId>proxy</groupId>
-+                        <groupId>it.geosolutions.proxy</groupId>
-                         <artifactId>http_proxy</artifactId>
+-                        <artifactId>http_proxy</artifactId>
+-                        <excludes>
+-                            ...
+-                        </excludes>
+-                    </overlay>
++                    <overlay>
++                        <groupId>it.geosolutions.mapstore</groupId>
++                        <artifactId>mapstore-webapp</artifactId>
++                        <excludes>
++                            <exclude>WEB-INF/lib/*</exclude>
++                        </excludes>
++                    </overlay>
+                 </overlays>
 ```
 
-Paths to MapStore's sources change from `MapStore2/java/...` to `MapStore2/backend/...`, for instance the printing resources copied by `web/pom.xml`:
+**2.4** If the plugin has a `<packagingExcludes>` block, remove from it the entries under `WEB-INF/lib/`. Keep any other entry, for instance a configuration file under `WEB-INF/classes/`.
+
+**2.5** Paths to MapStore's sources change from `MapStore2/java/...` to `MapStore2/backend/...`, for instance the printing resources:
 
 ```diff
 -                                <directory>${basedir}/../MapStore2/java/printing/resources/geoserver/print</directory>
 +                                <directory>${basedir}/../MapStore2/backend/printing/resources/geoserver/print</directory>
 ```
+
+##### 3. Projects that differ from the template
+
+- **Configuration files.** `mapstore-webapp` contains MapStore's default `applicationContext.xml`, `geostore-datasource-ovr.properties` (an H2 database on file), `ldap.properties`, `mapstore.properties`, `proxy.properties` and `log4j2.properties`. A file with the same name in `web/src/main/resources` of the project replaces the default one. A project created from the template has its own copy of all of them but `ldap.properties`. If your project does not have its own `geostore-datasource-ovr.properties`, because the database is configured elsewhere, add one, even empty: otherwise the H2 default is applied.
+- **A different version of a library.** Declare it in the `<dependencyManagement>` of the root `pom.xml` of the project: an entry declared there wins over the imported one.
+- **A library that must not be in the WAR.** Use a Maven `<exclusion>` on the `mapstore-webapp` dependency of type `pom` (and on `mapstore-services`, if it brings the library too), instead of excluding the jar by file name.
+- **Modules with Java code.** They can declare Spring, the Servlet API, JUnit, the GeoStore modules and the other libraries managed by MapStore without a version.
+
+##### 4. Check the result
+
+Build the project and list the libraries of the WAR:
+
+```sh
+mvn clean install -Pprinting
+unzip -l web/target/mapstore.war 'WEB-INF/lib/*' | awk '{print $4}' | sed -E 's#.*/##; s/-[0-9].*//' | sort | uniq -d
+```
+
+The second command prints the libraries present in more than one version. Only `jackson-core` is expected, in its 2.x and 3.x versions.
 
 ## Migration from 2026.03.00 to 2026.03.01
 
