@@ -139,15 +139,20 @@ describeIfFeature('printing', 'Printing', () => {
         await panel.getByRole('checkbox', { name: 'Include legend' }).check();
         await panel.getByText('Legend options').click();
         const width = panel.getByText('Icons width:').locator('xpath=following::input[1]');
+        const height = panel.getByText('Icons height:').locator('xpath=following::input[1]');
         await expect(width).toBeDisabled();
+        await expect(height).toBeDisabled();
         await panel.getByRole('checkbox', { name: /Override icons size/ }).check();
         await expect(width).toBeEnabled();
+        await expect(height).toBeEnabled();
         await width.fill('40');
+        await height.fill('30');
         const { spec, printout } = await print(page);
         expect(printout.ok()).toBe(true);
         const legend = JSON.stringify(spec.legends);
         expect(legend).toContain('e2e_points');
         expect(legend).toMatch(/width[=:"\s]+40/i);
+        expect(legend).toMatch(/height[=:"\s]+30/i);
     });
 
     test('Layers hidden in the table of contents are not printed', fromScenario('Maps/Options/Print — Alignment between print preview and TOC status (@GH-10513)'), async({ page, data }) => {
@@ -186,7 +191,8 @@ describeIfFeature('printing', 'Printing', () => {
         await openAppTarget(page, `#/context/${context.name}`);
         const panel = await openPrint(page);
         await panel.getByRole('checkbox', { name: 'Include legend' }).check();
-        const { spec } = await print(page);
+        const { spec, printout } = await print(page);
+        expect(printout.ok()).toBe(true);
         const legend = JSON.stringify(spec.legends);
         expect(legend).toContain('e2e_points');
         expect(legend).not.toContain('e2e_events');

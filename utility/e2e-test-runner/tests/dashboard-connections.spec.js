@@ -39,7 +39,8 @@ async function connect(page) {
     if (await option.isVisible().catch(() => false)) {
         await option.click();
     }
-    await expect(page.locator('button:has(.glyphicon-plug)').filter({ visible: true }).first()).toBeVisible();
+    // Connected: the button shows a plug and turns green.
+    await expect(page.locator('button.btn-success:has(.glyphicon-plug)').filter({ visible: true }).first()).toBeVisible();
 }
 
 /**
@@ -201,7 +202,11 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget connections', () => 
         const plain = await code.innerText();
         await dialog.getByText('Show connections').click();
         await expect(code).toContainText('connections=true');
-        const withConnections = await code.innerText();
+        // The code is taken with the copy button, as whoever pastes it in a page does.
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        await dialog.getByRole('tabpanel', { name: 'Embed', exact: true }).locator('button:has(.glyphicon-copy)').first().click();
+        const withConnections = await page.evaluate(() => navigator.clipboard.readText());
+        expect(withConnections).toContain('connections=true');
 
         // The connected widgets share the colour of the top border of their header, which
         // stays transparent while the connections are hidden.

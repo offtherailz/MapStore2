@@ -1,7 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, logout } from './helpers/auth.js';
-import { openAppTarget } from './helpers/navigation.js';
+import { openAppTarget, openDropdown } from './helpers/navigation.js';
 import { contextPayload } from './helpers/content.js';
 
 /** Opens a context and waits for its map. */
@@ -28,10 +28,17 @@ test.describe('Context plugins', () => {
     test('The burger menu, home and login are available in a context', fromScenario('Context/Plugins — Burger Menu (@GH-9978)'), async({ page, data }) => {
         const context = await data.context({ data: contextPayload({ plugins: [...OMNIBAR, { name: 'BurgerMenu' }, { name: 'Home' }, { name: 'Login' }, { name: 'MapCatalog' }] }) });
 
+        await data.publish(context);
+
         await openContext(page, context.name);
         await expect(page.locator('#ms-burger-menu-container')).toBeVisible();
         await expect(page.locator('#home-button')).toBeVisible();
         await expect(page.locator('#mapstore-login-menu')).toBeVisible();
+
+        // Signed out, the same menu offers the login.
+        await signOut(page);
+        await openContext(page, context.name);
+        await openDropdown(page.locator('#mapstore-login-menu'), page.getByRole('menuitem', { name: 'Login' }));
     });
 
     test('The brand navbar shows the language and properties buttons', fromScenario('Context/Plugins — Properties panel'), async({ page, data }) => {

@@ -178,9 +178,12 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
         await page.mouse.move(x, y, { steps: 5 });
         await expect(page.locator('.ms-map-popup').filter({ hasText: 'Roma' })).toBeVisible({ timeout: 20000 });
 
-        const empty = page.waitForRequest((r) => /request=GetFeatureInfo/i.test(r.url()));
+        // Away from the features the answer is empty: once it is back, no popup shows.
+        const empty = page.waitForResponse((r) => /request=GetFeatureInfo/i.test(r.url()));
         await page.mouse.move(x - 250, y + 150, { steps: 5 });
-        await empty;
+        await (await empty).finished();
+        // The popup stays in the page, empty and hidden.
+        await expect(page.locator('.ms-map-popup').filter({ visible: true })).toHaveCount(0);
         await expect(page.getByText(/There is no information available/)).toHaveCount(0);
     });
 

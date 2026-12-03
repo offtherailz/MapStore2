@@ -65,6 +65,12 @@ describeIfFeature('geoserverIntegration', 'Dashboard map widgets', () => {
         await startMapWidget(page, map.name);
         // Identify is on by default: its button in the builder toolbar is green.
         await expect(page.locator('button.btn-success:has(.glyphicon-info-sign)').filter({ visible: true })).toHaveCount(1);
+        // The map is customized in the wizard: the layer is switched off and on again.
+        const visibility = page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).last().locator('.ms-visibility-check');
+        await visibility.click();
+        await expect(visibility).not.toHaveClass(/active/);
+        await visibility.click();
+        await expect(visibility).toHaveClass(/active/);
         await wizardNext(page);
         await saveWithTitle(page, 'E2E map widget');
 
@@ -112,6 +118,12 @@ describeIfFeature('geoserverIntegration', 'Dashboard map widgets', () => {
         await page.locator('.ms-catalog-card').filter({ hasText: FIXTURE_LAYER_NAME }).first().click();
         await builderToolbarPlus(page).then((button) => button.click());
         await expect(page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).last()).toBeVisible({ timeout: 20000 });
+        // The map is customized in the wizard: the layer is switched off and on again.
+        const visibility = page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).last().locator('.ms-visibility-check');
+        await visibility.click();
+        await expect(visibility).not.toHaveClass(/active/);
+        await visibility.click();
+        await expect(visibility).toHaveClass(/active/);
         await expect.poll(async() => {
             await wizardNext(page);
             return page.getByText('Configure Widget Info').isVisible();

@@ -58,6 +58,7 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
         const getMap = nextGetMap(page, (url) => url.searchParams.get('FORMAT') === 'image/jpeg');
         await pickOption(page, 'Format', 'image/jpeg');
         await getMap;
+        await closeSettings(page);
         await expect(errors(page)).toHaveCount(0);
     });
 
@@ -69,6 +70,7 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
         const getMap = nextGetMap(page, (url) => url.searchParams.get('WIDTH') === '512' && url.searchParams.get('HEIGHT') === '512');
         await pickOption(page, 'Tile size (WMS)', '512');
         await getMap;
+        await closeSettings(page);
         await expect(errors(page)).toHaveCount(0);
     });
 

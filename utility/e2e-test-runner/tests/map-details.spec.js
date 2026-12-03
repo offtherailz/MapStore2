@@ -50,6 +50,8 @@ test.describe('Map details', () => {
         await openMapViewer(page, map.id);
         await writeDetails(await editAbout(page), text);
         await saveFromViewer(page);
+        // Saved, the details stay readable in the panel.
+        await expect(detailsPanel(page).getByText(text).first()).toBeVisible();
         await closePanel(page);
 
         // Once written, the details get their own button in the side bar.

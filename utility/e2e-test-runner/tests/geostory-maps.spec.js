@@ -157,6 +157,7 @@ describeIfFeature('geoserverIntegration', 'GeoStory map configuration', () => {
         await closeMapConfiguration(page);
         await expect.poll(() => mapPixels(page, RED), { timeout: 20000 }).toBe(0);
         await saveGeostory(page);
+        await expect(page.locator('.notification-error, .alert-danger').filter({ visible: true })).toHaveCount(0);
 
         expect((await sectionMapLayer(api, story, 'e2e_cities')).visibility).toBe(false);
     });
