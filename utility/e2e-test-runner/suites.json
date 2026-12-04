@@ -404,6 +404,22 @@
         "tests/map-3d.spec.js"
       ]
     },
+    "cog": {
+      "title": "COG layers",
+      "why": "COG files: catalog service, identify, band styling, parameters for protected storage, 3D",
+      "active": true,
+      "files": [
+        "tests/cog.spec.js"
+      ]
+    },
+    "tiles-3d": {
+      "title": "3D Tiles",
+      "why": "3D Tiles layers: catalog, URL actions, identify, style, clipping and mask of the views, imagery overlay, lighting, CSW records",
+      "active": true,
+      "files": [
+        "tests/tiles-3d.spec.js"
+      ]
+    },
     "oidc": {
       "title": "OpenID authentication",
       "why": "Verify that Keycloak users sign in and out through the OpenID provider when the oidc profile is enabled.",

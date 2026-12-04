@@ -1,0 +1,114 @@
+# Writing an E2E test in five steps
+
+A short path to add one test. The [testing guide](testing-guide.md) and the
+[authoring playbook](test-authoring-playbook.md) hold the details.
+
+## 1. Describe the test in plain words
+
+Write three things. No special syntax is needed, but all three must be there.
+
+- **Start**: who is logged in and what exists (map, layers, configuration).
+- **Steps**: what the user does, numbered.
+- **Expected**: what the user sees, with concrete values ("the table lists 3 rows",
+  not "the table works").
+
+A test without a precise expected result passes always and proves nothing. When a
+step can be done in more than one way (a button or the keyboard), name the control.
+
+## 2. Start the application
+
+```sh
+utility/e2e-test-runner/e2e-docker.sh --profiles geoserver --keep
+```
+
+The command prints the variables (`BASE_URL`, credentials, features) to run the tests
+against the stack it leaves running. Use `--image <ref>` to test a published image
+instead of the local sources.
+
+## 3. Write the test
+
+Tests live in `utility/e2e-test-runner/tests/<area>.spec.js`. Add the test to the file
+of its area, or create a file and list it in `suites.json`.
+
+Read the top of the spec file and the block the test goes in before writing: most
+selectors and sample layers of an area are small helpers defined there
+(`citiesLayer()` below is one of them). When the block already logs in in a
+`beforeEach`, the test does not repeat it.
+
+```js
+import { test, expect, describedAs } from './fixtures.js';
+import { login } from './helpers/auth.js';
+import { mapConfig, openMapViewer } from './helpers/map.js';
+
+test('The layers drawer lists the layer of the map', describedAs(`
+    **Start**: admin logged in, a map with the layer "E2E cities".
+
+    1. Open the map
+    2. Open the layers drawer
+
+    **Expected**: the drawer lists one layer, "E2E cities".
+`), async({ page, data }) => {
+    const map = await data.map({ data: mapConfig([citiesLayer()]) });
+
+    await login(page);
+    await test.step('Open the map', () => openMapViewer(page, map.id));
+    await test.step('Open the layers drawer', async() => {
+        // ...
+    });
+});
+```
+
+`describedAs` holds the description of step 1: the report shows it beside what the test
+did. Each numbered step becomes a `test.step` with the same words. Tests converted from
+the imported manual scenarios use `fromScenario('<scenario name>')` instead, which
+links them to their scenario.
+
+Rules that keep a test reliable:
+
+- **Create what the test needs** with the `data` fixture (`data.map`, `data.context`,
+  ...): it is deleted at the end. Never rely on resources already in the instance.
+- **Reuse the helpers** in `tests/helpers/` (login, opening a map, the layers drawer,
+  pixels of the map) before writing new selectors.
+- **Assert values**, not presence: texts, counts, colours of the map, requests sent.
+- **No fixed waits** (`waitForTimeout`): wait for what the user would see.
+- **Skip what the environment lacks** with `describeIfFeature('<feature>', ...)`.
+- A step that cannot be automated is left out and said in the description; it is
+  never faked.
+- **When the application does not do what the description says**, the assertion stays
+  as described and the test stays red: report the step, the values seen and the
+  screenshot. The description or the application is then corrected; the assertion is
+  never loosened to pass.
+
+## 4. Run it, then run it again
+
+```sh
+BASE_URL=... MS_USER=... MS_PASSWORD=... E2E_FEATURES=... \
+  npx playwright test -c utility/e2e-test-runner/playwright.config.js \
+  utility/e2e-test-runner/tests/<area>.spec.js -g "<title of the test>" --repeat-each 3
+```
+
+A test is done when it passes three times in a row. Check that the output says
+`passed` and not `skipped`: a test of a feature missing from `E2E_FEATURES` is skipped
+without an error. Break the expected value once to see it fail: a test that cannot fail
+is not a test. A test that fails because of the application must fail three times at
+the same step for the same reason.
+
+Check the style of the code before handing it over:
+
+```sh
+npx eslint --no-eslintrc -c package.json --resolve-plugins-relative-to . \
+  utility/e2e-test-runner/tests/<area>.spec.js
+```
+
+## 5. Have it reviewed
+
+Run it with `E2E_VIDEO=on E2E_REPORTERS=allure-playwright` and open the Allure report:
+the page of the test shows the description, the steps performed and the video. The
+reviewer checks that the video does what the description says, then the test is merged.
+
+## With an AI assistant
+
+Give the assistant this page, the description of step 1 and the name of the spec file
+of the area. Ask it to write the test, run it three times, and report which steps it
+covered, which it left out and why, and anything in the application that did not behave
+as described. Review its result as in step 5.

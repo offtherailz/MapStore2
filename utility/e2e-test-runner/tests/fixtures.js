@@ -339,4 +339,24 @@ function fromScenario(...scenarios) {
     return { annotation };
 }
 
-export { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI };
+/**
+ * Describes a test in plain words, next to its code: where it starts, the steps and what
+ * is expected. Reporters show the text as the description of the test, so that who
+ * reviews a run can compare it with what the test did.
+ *
+ * @param {string} text Markdown, indented as the code around it
+ * @param {object} [options]
+ * @param {number[]} [options.issues] numbers of the issues the test is about
+ */
+function describedAs(text, { issues = [] } = {}) {
+    const lines = text.replace(/^\s*\n|\s+$/g, '').split('\n');
+    const indent = Math.min(...lines.filter((line) => line.trim()).map((line) => line.match(/^ */)[0].length));
+    return {
+        annotation: [
+            { type: 'description', description: lines.map((line) => line.slice(indent)).join('\n') },
+            ...issues.map((number) => ({ type: 'issue', description: `${ISSUES_URL}${number}` }))
+        ]
+    };
+}
+
+export { test, expect, describeIfFeature, fromScenario, describedAs, THUMBNAIL_DATA_URI };

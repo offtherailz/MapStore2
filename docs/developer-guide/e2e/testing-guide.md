@@ -506,6 +506,7 @@ utility/e2e-test-runner/
 │   │   ├── docker-compose.e2e.yml   # Local GeoServer (WPS, CSW) on port 8082
 │   │   ├── 02-init-gisdata.sh       # PostGIS fixture table
 │   │   ├── seed-geoserver.sh        # Publishes e2e:e2e_points
+│   │   ├── www/                     # Sample files served at /e2e-www/ (see below)
 │   │   └── localConfig.e2e.geoserver.patch.json
 │   └── auth/
 │       ├── docker-compose.e2e.yml   # Overlay of docker/docker-compose.auth.yml (ldap, oidc)
@@ -516,6 +517,8 @@ utility/e2e-test-runner/
 ├── .env.example              # Template for environment profiles
 ├── bin/
 │   └── e2e-test-runner.js   # CLI entry point (used by npx)
+├── scripts/
+│   └── make-3dtiles-fixture.mjs  # Writes the 3D Tiles sample of profiles/geoserver/www
 ├── src/
 │   └── cli.js               # Suite resolution and Playwright invocation logic
 └── tests/
@@ -532,6 +535,20 @@ utility/e2e-test-runner/
 The base `docker-compose.yml` at repository root is always used as the first `-f` argument.
 
 All test files must end in `.spec.js`.
+
+#### Sample files of the geoserver profile
+
+The proxy of the geoserver profile serves `profiles/geoserver/www/` at `/e2e-www/`, on the
+origin of MapStore and with range requests, for the layers that read a file by its URL.
+
+| File | Content |
+|------|---------|
+| `e2e_points.fgb` | FlatGeobuf with the cities of the fixture layer |
+| `e2e_cog.tif` | COG of 256x256 pixels in EPSG:3857 over Tuscany (longitude 10 to 11, latitude 43 to 44). Band 1 grows with the column from 0 to 255, band 2 with the row, band 3 is a chessboard of 30 and 230 |
+| `e2e_3dtiles/tileset.json` | 3D Tiles with two boxes near Pisa: "E2E building" (100 m, residential) and "E2E shed" (10 m, commercial). `tileset-lit.json` holds the same boxes with normals, for the tests on lighting |
+| `e2e_image.png`, `e2e_video.mp4` | Media of the stories, published in GeoServer by `seed-geoserver.sh` |
+
+The files are a few KB each. `scripts/make-3dtiles-fixture.mjs` writes the 3D Tiles again.
 
 ---
 
