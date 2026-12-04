@@ -29,12 +29,18 @@ This framework is used for validating MapStore2 functionality in various environ
 | **Local / npx** | A running MapStore2 instance reachable via `BASE_URL` |
 | **Docker** | Docker, Java 17, Maven (the script builds the WAR automatically) |
 
-From the repository root, install the project dependencies and the Chromium revision they require:
+The runner is a package of its own, in `utility/e2e-test-runner`: Playwright and the
+optional reporters are its dependencies, at the versions of its `package-lock.json`, and
+the dependencies of MapStore are not needed to run the tests. From the repository root,
+install them and the Chromium revision they require:
 
 ```bash
-npm install
-npx playwright install chromium
+npm run e2e:install
 ```
+
+To update Playwright or a reporter, change its version in
+`utility/e2e-test-runner/package.json` and run `npm install` in that folder: the lock
+file changes with it.
 
 ---
 
@@ -170,12 +176,14 @@ E2E_ENV_FILE=.env.customer-acme npx @mapstore/e2e-test-runner --suites auth
 
 | Command | Description |
 | --- | --- |
+| `npm run e2e:install` | Install the packages of the runner and Chromium |
 | `npm run e2e` | Run all default suites headlessly |
 | `npm run e2e:headed` | Run with a visible browser window |
 | `npm run e2e:ui` | Open the Playwright interactive UI |
 | `npm run e2e -- --suites <name>` | Run one or more named suites |
 | `npm run e2e -- --list-suites` | List all configured suites |
 | `npm run e2e:raw` | Run Playwright directly, bypassing suite selection |
+| `npm run e2e:playwright -- <command>` | Any command of the Playwright of the runner (`show-trace`, `install`, ...) |
 | `npm run e2e:report` | Open the HTML report from the last run |
 | `npm run e2e:codegen` | Open Playwright Codegen for recording tests |
 | `npm run e2e:docker` | Build WAR, run all Docker profiles, tear down |
@@ -714,7 +722,7 @@ npm run e2e:report
 To view a trace file (step-by-step replay of a failed test):
 
 ```bash
-npx playwright show-trace utility/e2e-test-runner/reports/test-results/<test-name>/trace.zip
+npm run e2e:playwright -- show-trace reports/test-results/<test-name>/trace.zip
 ```
 
 ### Other reporters
@@ -730,15 +738,17 @@ its name, target and versions (`E2E_RUN_NAME`, `BASE_URL`, `E2E_TARGET_VERSION`,
 | `allure-playwright` | `reports/allure-results/` | [Allure Report](https://allurereport.org): one page per test with the steps of its scenario, the steps it executed, video and trace, the issues of its `@GH-<number>` tags; tests grouped by feature and scenario |
 | `playwright-ctrf-json-reporter` | `reports/ctrf-report.json` | [CTRF](https://ctrf.io), a common JSON format: `github-actions-ctrf` writes it in the summary of a GitHub Actions job |
 
-```bash
-npm install --no-save allure-playwright playwright-ctrf-json-reporter allure
+Both reporters and the Allure command line are optional dependencies of the runner,
+installed with it.
 
+```bash
 E2E_REPORTERS=allure-playwright,playwright-ctrf-json-reporter \
 E2E_RUN_NAME="release check" E2E_TARGET_VERSION=2026.03.00 E2E_VIDEO=on \
     npm run e2e:docker -- --profiles base --skip-build
 
 # one report of one or more results folders (one per profile)
-npx allure generate --config utility/e2e-test-runner/allurerc.mjs \
+utility/e2e-test-runner/node_modules/.bin/allure generate \
+    --config utility/e2e-test-runner/allurerc.mjs \
     reports/allure-results --output reports/allure-report
 npx allure open reports/allure-report
 ```

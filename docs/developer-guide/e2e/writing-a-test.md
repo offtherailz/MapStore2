@@ -83,8 +83,8 @@ Rules that keep a test reliable:
 
 ```sh
 BASE_URL=... MS_USER=... MS_PASSWORD=... E2E_FEATURES=... \
-  npx playwright test -c utility/e2e-test-runner/playwright.config.js \
-  utility/e2e-test-runner/tests/<area>.spec.js -g "<title of the test>" --repeat-each 3
+  npm run e2e:raw -- utility/e2e-test-runner/tests/<area>.spec.js \
+  -g "<title of the test>" --repeat-each 3
 ```
 
 A test is done when it passes three times in a row. Check that the output says

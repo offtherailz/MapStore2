@@ -5,6 +5,7 @@ target/
 *.sublime-*
 npm-debug.log
 package-lock.json
+!utility/e2e-test-runner/package-lock.json
 coverage/
 web/client/libs/Cesium/
 web/cesium.zip

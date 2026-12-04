@@ -85,8 +85,11 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Install the E2E runner
+        run: npm ci --prefix utility/e2e-test-runner
+
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: npm --prefix utility/e2e-test-runner run browsers -- --with-deps
 
       - name: Run Docker E2E profile
         id: run-profile

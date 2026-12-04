@@ -9,9 +9,22 @@
     "exports": {
         ".": "./src/cli.js"
     },
+    "scripts": {
+        "test": "node bin/e2e-test-runner.js",
+        "headed": "node bin/e2e-test-runner.js --headed",
+        "ui": "node bin/e2e-test-runner.js --ui",
+        "browsers": "playwright install chromium",
+        "codegen": "playwright codegen",
+        "report": "playwright show-report reports/html"
+    },
     "license": "BSD-2-Clause",
-    "peerDependencies": {
-        "@playwright/test": ">=1.40.0"
+    "dependencies": {
+        "@playwright/test": "1.65.1"
+    },
+    "optionalDependencies": {
+        "allure": "3.33.0",
+        "allure-playwright": "3.15.0",
+        "playwright-ctrf-json-reporter": "0.3.0"
     },
     "engines": {
         "node": ">=18"

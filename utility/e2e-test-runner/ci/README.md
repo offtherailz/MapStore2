@@ -13,8 +13,8 @@ How a run works:
 1. A job per branch and profile checks out MapStore2 at that branch, and the runner from
    `RUNNER_REPO`/`RUNNER_REF` (the branch where the runner is developed).
 2. `prepare-checkout.sh` copies `utility/e2e-test-runner` and `docker/postgres/Dockerfile`
-   into the MapStore2 checkout and installs `@playwright/test`, and the reporters of
-   `REPORTER_PACKAGES`, in the runner folder.
+   into the MapStore2 checkout and installs the packages of the runner (Playwright and
+   the reporters) from its `package-lock.json`.
 3. `e2e-docker.sh --image` runs the profile against the nightly image of the branch
    (`geosolutionsit/mapstore2:master-dev`, `<branch>-qa`, and their `-ldap` variants for
    the ldap profile), so no WAR is built.

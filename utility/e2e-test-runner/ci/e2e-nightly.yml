@@ -31,12 +31,10 @@ env:
   # Where the runner lives until it is merged into MapStore2.
   RUNNER_REPO: offtherailz/MapStore2
   RUNNER_REF: e2e-playwright-suites
-  PLAYWRIGHT_VERSION: "1.64.0"
-  # Reporters added to the ones of the runner (E2E_REPORTERS) and their packages: Allure
-  # for the report of the run, CTRF for the summary of each job.
+  # Reporters added to the ones of the runner (E2E_REPORTERS): Allure for the report of
+  # the run, CTRF for the summary of each job. Their packages, as Playwright, are
+  # dependencies of the runner.
   REPORTERS: "allure-playwright,playwright-ctrf-json-reporter"
-  REPORTER_PACKAGES: "allure-playwright@3.15.0 playwright-ctrf-json-reporter@0.3.0"
-  ALLURE_VERSION: "3.33.0"
   CTRF_SUMMARY_VERSION: "0.0.58"
   # Defects the tested versions are known to have (E2E_KNOWN_ISSUES, see tests/config.js):
   # their tests are expected to fail there. Remove an entry when the fix is merged.
@@ -122,7 +120,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('runner/utility/e2e-test-runner/package-lock.json') }}
 
       - name: Prepare the checkout
         run: bash ci/prepare-checkout.sh mapstore runner
@@ -136,7 +134,7 @@ jobs:
 
       - name: Install Chromium
         working-directory: mapstore
-        run: npx --prefix utility/e2e-test-runner playwright install --with-deps chromium
+        run: npm --prefix utility/e2e-test-runner run browsers -- --with-deps
 
       - name: Run profile ${{ matrix.profile }} on ${{ matrix.image }}
         working-directory: mapstore
@@ -195,7 +193,19 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout the runner
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.RUNNER_REPO }}
+          ref: ${{ env.RUNNER_REF }}
+          sparse-checkout: utility/e2e-test-runner
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the runner
+        run: npm ci --prefix utility/e2e-test-runner
 
       - uses: actions/download-artifact@v4
         with:
@@ -208,11 +218,11 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          echo "export default { dynamicEnvironments: { label: 'profile' } };" > allurerc.mjs
           for ref in $(ls artifacts | sed -E 's/^e2e-(.*)-[^-]+$/\1/' | sort -u); do
             results=(artifacts/e2e-"${ref}"-*/reports/allure-results)
             (( ${#results[@]} )) || continue
-            npx --yes "allure@${ALLURE_VERSION}" generate --config allurerc.mjs "${results[@]}" \
+            utility/e2e-test-runner/node_modules/.bin/allure generate \
+              --config utility/e2e-test-runner/allurerc.mjs "${results[@]}" \
               --output "allure/${ref}" --name "MapStore E2E — ${ref} — nightly ${{ github.run_number }}"
           done
 
