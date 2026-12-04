@@ -43,8 +43,9 @@ env:
   KNOWN_ISSUES_MASTER: ""
   KNOWN_ISSUES_STABLE: ""
   # What only some of the tested versions have (E2E_EXTRA_FEATURES): its tests run there
-  # and are skipped elsewhere. Move an entry to the stable branch when it gets the feature.
-  FEATURES_MASTER: "vectorAttributeTable"
+  # and are skipped elsewhere. Add a feature when its branch gets it (for example
+  # vectorAttributeTable).
+  FEATURES_MASTER: ""
   FEATURES_STABLE: ""
 
 jobs:
