@@ -25,6 +25,14 @@ const VECTOR_POINT_STROKE = '#3075e9';
 const ROME = { lon: 12.4964, lat: 41.9028 };
 const GENOA = { lon: 8.9463, lat: 44.4056 };
 
+/** Radius of the sphere of Web Mercator (EPSG:3857), in metres. */
+const EARTH_RADIUS = 6378137;
+
+/** Web Mercator coordinates of a point given in degrees. */
+function toMercator(lon, lat) {
+    return [EARTH_RADIUS * lon * Math.PI / 180, EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+}
+
 function emptyBackground(overrides = {}) {
     return fixtureTableLayer('e2e_empty', { id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, ...overrides });
 }
@@ -98,13 +106,41 @@ function layerDrawn(page, layer) {
  * Shapes drawn on the map in a colour. The panels and the buttons over the map are masked,
  * since some of them share the colours of the features.
  */
-async function drawnShapes(page, color) {
+async function mapShapes(page, color) {
     const screenshot = await page.locator('.ol-viewport').first().screenshot({
         mask: [page.locator('.ms-side-panel, [class*="drawer"], .ms-node-layer, button, #mapstore-navbar-container')],
         maskColor: '#ff00ff'
     });
 
-    return findShapes(screenshot, color).length;
+    return findShapes(screenshot, color);
+}
+
+/** Number of shapes drawn on the map in a colour, see mapShapes. */
+async function drawnShapes(page, color) {
+    return (await mapShapes(page, color)).length;
+}
+
+/** Colour of the pin that marks a point on the 2D map. */
+const MARKER_BLUE = '#3388cc';
+
+/** Height of that pin, whose tip is on the marked point. */
+const MARKER_HEIGHT = 41;
+
+/**
+ * Zoom level the 2D map takes for a box in degrees: the one whose resolution is the nearest
+ * to the resolution the box fits the map exactly at. The level above it cuts the box.
+ *
+ * @param {number[]} box [west, south, east, north]
+ */
+async function nearestZoomTo(page, [west, south, east, north]) {
+    const { width, height } = await page.locator('.ol-viewport').first().boundingBox();
+    const [minx, miny] = toMercator(west, south);
+    const [maxx, maxy] = toMercator(east, north);
+    const fit = Math.max((maxx - minx) / width, (maxy - miny) / height);
+    const resolution = (zoom) => 2 * Math.PI * EARTH_RADIUS / 256 / Math.pow(2, zoom);
+    const below = Math.floor(Math.log2(resolution(0) / fit));
+
+    return fit - resolution(below + 1) < resolution(below) - fit ? below + 1 : below;
 }
 
 /**
@@ -265,6 +301,7 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
         const view = await currentView(page);
         expect(view.lon).toBeCloseTo(12.50, 2);
         expect(view.lat).toBeCloseTo(41.90, 1);
+        expect(view.zoom).toBe(await nearestZoomTo(page, [12.40, 41.85, 12.60, 41.95]));
     });
 
     test('Parameters posted by an external page open the map view', async({ page, data }) => {
@@ -315,6 +352,13 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
         const view = await currentView(page);
         expect(view.lon).toBeCloseTo(ROME.lon, 2);
         expect(view.lat).toBeCloseTo(ROME.lat, 2);
+
+        // One pin is drawn, with its tip on the point of the URL, at the centre of the map.
+        await expect.poll(async() => (await mapShapes(page, MARKER_BLUE)).length, { timeout: 20000 }).toBe(1);
+        const [pin] = await mapShapes(page, MARKER_BLUE);
+        const { width, height } = await page.locator('.ol-viewport').first().boundingBox();
+        expect(Math.abs(pin.x - width / 2), `pin at x ${pin.x}`).toBeLessThanOrEqual(2);
+        expect(Math.abs(pin.y - (height - MARKER_HEIGHT) / 2), `pin at y ${pin.y}`).toBeLessThanOrEqual(3);
     });
 
     test('Layers added from the URL are identified with a filter', fromScenario('Maps — Map viewer query parameter for Cesium map', 'Maps — Map viewer query parameter API'), async({ page, data }) => {

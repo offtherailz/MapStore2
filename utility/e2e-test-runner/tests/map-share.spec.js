@@ -93,6 +93,37 @@ async function hostEmbed(page, code, { waitDrawn = false } = {}) {
 }
 
 /**
+ * Camera of the 3D viewer of a page or of a frame, in degrees and metres. The CesiumMap
+ * component keeps the Cesium viewer as its `map`; it is reached through the React instance
+ * of its container.
+ *
+ * @param {import('@playwright/test').Page|import('@playwright/test').FrameLocator} scope
+ * @returns {Promise<{longitude: number, latitude: number, height: number, heading: number, pitch: number, roll: number}>}
+ */
+function camera3D(scope) {
+    return scope.locator('#map').evaluate((container) => {
+        const key = Object.keys(container).find((name) => /^__react(InternalInstance|Fiber)\$/.test(name));
+        let instance = container[key];
+        while (instance && !instance.stateNode?.map?.scene) {
+            instance = instance.return;
+        }
+        const { camera } = instance.stateNode.map.scene;
+        // Rounded to hundredths; adding 0 turns -0 into 0.
+        const degrees = (radians) => Math.round(radians * 18000 / Math.PI) / 100 + 0;
+        const { longitude, latitude, height } = camera.positionCartographic;
+
+        return {
+            longitude: degrees(longitude),
+            latitude: degrees(latitude),
+            height: Math.round(height),
+            heading: degrees(camera.heading),
+            pitch: degrees(camera.pitch),
+            roll: degrees(camera.roll)
+        };
+    });
+}
+
+/**
  * Clicks the centre of the map, where the views of these tests put Rome, and checks the
  * identify panel shows Roma at the clicked point. The click is on the feature only because the view is centred on it.
  */
@@ -304,6 +335,7 @@ describeIfFeature('geoserverIntegration', 'Map sharing', () => {
         const map = await data.map({ data: romeMap() });
         await data.publish(map);
         let code;
+        let height;
 
         await test.step('Open the map in 3D, click Share, then Embed', async() => {
             await openMapViewer(page, map.id);
@@ -322,6 +354,7 @@ describeIfFeature('geoserverIntegration', 'Map sharing', () => {
         });
 
         await test.step('Copy the code: it opens the 3D viewer with the camera', async() => {
+            ({ height } = await camera3D(page));
             code = await embedCode(dialog);
             expect(code).toMatch(/heading=1\.570796\d*&pitch=-1\.570796\d*&roll=0/);
         });
@@ -329,6 +362,16 @@ describeIfFeature('geoserverIntegration', 'Map sharing', () => {
         await test.step('Paste the code in an html page and open it: the map is in 3D', async() => {
             const { host } = await hostEmbed(page, code);
             await expect(host.frameLocator('iframe').locator('.cesium-widget canvas')).toBeVisible({ timeout: 30000 });
+            await test.step('Check: the embedded camera looks down on Rome from the same height, turned to east (heading 90°)', async() => {
+                await expect.poll(() => camera3D(host.frameLocator('iframe')), { timeout: 30000 }).toEqual({
+                    longitude: Math.round(ROME.lon * 100) / 100,
+                    latitude: Math.round(ROME.lat * 100) / 100,
+                    height,
+                    heading: 90,
+                    pitch: -90,
+                    roll: 0
+                });
+            });
             await host.close();
         });
     });

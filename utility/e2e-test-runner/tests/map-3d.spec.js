@@ -3,7 +3,7 @@ import { hasFeature, getServiceUrl } from './config.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { FIXTURE_LAYER_NAME, fixtureLayer, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
 import { saveFromViewer } from './helpers/details.js';
-import { countColor, decodePng } from './helpers/pixels.js';
+import { countColor, decodePng, findShapes } from './helpers/pixels.js';
 import { routeLocalConfig } from './helpers/localConfig.js';
 
 const RED = '#ff0000';
@@ -75,6 +75,35 @@ function globe(page) {
 
 async function globePixels(page, color, tolerance = 30) {
     return countColor(await globe(page).screenshot(), color, tolerance);
+}
+
+/** Colour of the pin the search draws on its result. */
+const SEARCH_PIN = '#c8334a';
+
+/** Height of that pin, whose tip is on the result. */
+const SEARCH_PIN_HEIGHT = 41;
+
+/** Search pins and red squares of the cities of the fixture layer drawn on the globe. */
+async function searchPins(page) {
+    const screenshot = await globe(page).screenshot();
+
+    return { pins: findShapes(screenshot, SEARCH_PIN, { tolerance: 30 }), cities: findShapes(screenshot, RED, { tolerance: 30 }) };
+}
+
+/**
+ * Waits for the search pin to be drawn with its tip on the only city in view: the pin is
+ * centred half its height above the square of the city.
+ */
+async function expectPinOnCity(page) {
+    await expect(async() => {
+        const { pins, cities } = await searchPins(page);
+        expect(pins).toHaveLength(1);
+        expect(cities).toHaveLength(1);
+        const [pin] = pins;
+        const [city] = cities;
+        expect(Math.abs(pin.x - city.x), `pin at x ${pin.x}, city at x ${city.x}`).toBeLessThanOrEqual(2);
+        expect(Math.abs(city.y - pin.y - SEARCH_PIN_HEIGHT / 2), `pin at y ${pin.y}, city at y ${city.y}`).toBeLessThanOrEqual(3);
+    }).toPass({ timeout: 20000 });
 }
 
 /** Point of the globe at an offset from the centre of the viewport. */
@@ -439,6 +468,7 @@ describeIfFeature('cesium', 'Map in 3D', () => {
         const searchBar = page.locator('#search-bar-container, .search-bar-container, [class*="search-bar"]').first();
         const camera = async() => (await globeState(page)).camera;
         const start = await camera();
+        expect((await searchPins(page)).pins).toHaveLength(0);
 
         await test.step('Search a place: the globe flies to it', async() => {
             await page.getByPlaceholder('Search by location name').fill('Milano');
@@ -449,6 +479,7 @@ describeIfFeature('cesium', 'Map in 3D', () => {
                 const { longitude, latitude, height } = await camera();
                 return Math.abs(longitude - MILAN[0]) < 0.05 && Math.abs(latitude - MILAN[1]) < 0.05 && height < start.height / 2;
             }, { timeout: 20000 }).toBe(true);
+            await test.step('Check: a pin marks Milano on the globe', () => expectPinOnCity(page));
         });
 
         await test.step('Back to the start, then search the coordinates of Naples: the globe zooms on them', async() => {
@@ -463,6 +494,7 @@ describeIfFeature('cesium', 'Map in 3D', () => {
                 const { longitude, latitude, height } = await camera();
                 return Math.abs(longitude - NAPLES[0]) < 0.05 && Math.abs(latitude - NAPLES[1]) < 0.05 && height < start.height / 2;
             }, { timeout: 20000 }).toBe(true);
+            await test.step('Check: a pin marks Naples on the globe', () => expectPinOnCity(page));
         });
     });
 

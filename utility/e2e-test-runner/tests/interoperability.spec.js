@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE } from './helpers/map.js';
+import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, scaleDenominator, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { countColor, findShapes } from './helpers/pixels.js';
 
@@ -15,24 +15,31 @@ const GRID_LABEL = '#000000';
 /** Pixels of the map viewer close to GRID_LINE with no graticule drawn: map controls. */
 const GRID_HIDDEN = 50;
 
+/** Scale denominator below which the map shows a single city. */
+const CITY_SCALE = 150000;
+
 const GRATICULE = { id: 'e2e_graticule', type: 'graticule', title: 'E2E graticule', visibility: true, labels: true, frame: true };
 
 /**
  * Pixel probes of the graticule of the open map viewer, whose background is hidden: the
  * pixels of the grid lines over the whole map, the black pixels of the x axis labels in
- * the band along the bottom edge (the y axis labels are under the right toolbar), and a
- * toggle of the layer visibility in the table of contents.
+ * the band along the bottom edge, those of the y axis labels in the strip between the
+ * frame of the grid and the right toolbar, which covers the rest of them, and a toggle of
+ * the layer visibility in the table of contents.
  */
 async function graticuleProbe(page) {
     const viewport = page.locator('.ol-viewport');
     const box = await viewport.boundingBox();
     const bottomBand = { x: box.x + 60, y: box.y + box.height - 20, width: box.width - 280, height: 18 };
+    const toolbar = await page.locator('#mapstore-sidebar-menu-container').boundingBox();
+    const rightStrip = { x: toolbar.x - 18, y: box.y + 50, width: 18, height: box.height - 80 };
     await openLayersDrawer(page);
     const visibility = page.locator('.ms-node-layer').filter({ hasText: GRATICULE.title }).locator('.ms-visibility-check');
 
     return {
         grid: async() => countColor(await viewport.screenshot({ mask: [page.locator('.ms-side-panel, [class*="drawer"]')], maskColor: '#ff00ff' }), GRID_LINE, 60),
         xLabels: async() => countColor(await page.screenshot({ clip: bottomBand }), GRID_LABEL, 80),
+        yLabels: async() => countColor(await page.screenshot({ clip: rightStrip }), GRID_LABEL, 80),
         toggle: () => visibility.click()
     };
 }
@@ -140,28 +147,35 @@ describeIfFeature('geoserverIntegration', 'Interoperability', () => {
         const map = await data.map({ data: mapConfig([background(), GRATICULE]) });
 
         await openMapViewer(page, map.id);
-        const { grid, xLabels, toggle } = await graticuleProbe(page);
+        const { grid, xLabels, yLabels, toggle } = await graticuleProbe(page);
 
-        await test.step('The graticule is visible on the map viewer, with the labels of the x axis', async() => {
+        await test.step('The graticule is visible on the map viewer, with the labels of the x and y axes', async() => {
             await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
             await expect.poll(xLabels).toBeGreaterThan(100);
+            await expect.poll(yLabels).toBeGreaterThan(40);
             await toggle();
             await expect.poll(grid).toBeLessThan(GRID_HIDDEN);
             await expect.poll(xLabels).toBe(0);
+            await expect.poll(yLabels).toBe(0);
             await toggle();
             await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
         });
 
-        await test.step('Zoom in and move the map: the grid is drawn again for the new view', async() => {
+        await test.step('Zoom in to a single city and move the map: the grid and its labels are drawn again for the new view', async() => {
             const before = await page.locator('.ol-viewport').screenshot();
             await page.mouse.move(640, 360);
-            await page.mouse.wheel(0, -400);
+            // Down to the scale of a single city.
+            await expect(async() => {
+                await page.mouse.wheel(0, -400);
+                expect(await scaleDenominator(page)).toBeLessThan(CITY_SCALE);
+            }).toPass({ timeout: 20000 });
             await page.mouse.down();
             await page.mouse.move(790, 440, { steps: 5 });
             await page.mouse.up();
             await expect.poll(async() => Buffer.compare(await page.locator('.ol-viewport').screenshot(), before) !== 0).toBe(true);
             await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
             await expect.poll(xLabels).toBeGreaterThan(100);
+            await expect.poll(yLabels).toBeGreaterThan(40);
             await toggle();
             await expect.poll(grid).toBeLessThan(GRID_HIDDEN);
             await toggle();

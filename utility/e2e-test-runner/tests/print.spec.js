@@ -141,6 +141,42 @@ function pdfPageSize(pdf) {
     return [width, height];
 }
 
+/**
+ * Box of the map on the first page of a printout, in points from the bottom left corner
+ * of the page: the print service clips the map to it.
+ *
+ * @returns {number[]} [left, bottom, width, height]
+ */
+function pdfMapBox(pdf) {
+    const [, ...box] = pdfStreams(pdf).join('\n').match(/^([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re\s+W\s+n\s/m);
+
+    return box.map(Number);
+}
+
+/**
+ * Images and icons placed on the pages of a printout without rotation: the scale they are
+ * drawn at and their bottom left corner, in points.
+ *
+ * @returns {{scale: number, x: number, y: number}[]}
+ */
+function pdfImages(pdf) {
+    return pdfStreams(pdf).flatMap((stream) => [...stream.matchAll(/q ([\d.]+) 0 -?0 \1 ([\d.]+) ([\d.]+) cm \/\w+ Do Q/g)]
+        .map(([, scale, x, y]) => ({ scale: Number(scale), x: Number(x), y: Number(y) })));
+}
+
+/** Web Mercator (EPSG:3857) coordinates of a point given in degrees. */
+function toMercator(lon, lat) {
+    const radius = 6378137;
+
+    return [radius * lon * Math.PI / 180, radius * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+}
+
+/**
+ * Marker of annotationLayer: its point, the size its style draws it at (the icon is 30x42
+ * pixels, scaled to a height of 46) and the height of the icon itself.
+ */
+const MARKER = { point: [12.5, 41.9], width: 46 * 30 / 42, height: 46, iconHeight: 42 };
+
 describeIfFeature('printing', 'Printing', () => {
     test.beforeEach(async({ page }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
@@ -152,12 +188,38 @@ describeIfFeature('printing', 'Printing', () => {
     test('Annotations are printed with the map', fromScenario('Maps/Options/Annotations — Print annotations (@GH-10342)'), async({ page, data }) => {
         const layer = fixtureLayer({ url: INTERNAL_WMS, search: undefined });
         const background = { ...layer, id: 'e2e_background', title: 'E2E background', group: 'background' };
-        const annotations = annotationLayer({ title: 'E2E printed annotation', point: [12.5, 41.9] });
+        const annotations = annotationLayer({ title: 'E2E printed annotation', point: MARKER.point });
         const map = await data.map({ data: mapConfig([background, annotations]) });
 
         await openMapViewer(page, map.id);
         await openPrint(page);
-        await printPdf(page);
+        const { spec, pdf } = await printPdf(page);
+
+        // The print request holds the marker on its point, with the size and the anchor
+        // (bottom centre) of its style.
+        const [x, y] = toMercator(...MARKER.point);
+        const markers = spec.layers.flatMap((printLayer) => printLayer.geoJson?.features ?? [])
+            .filter((feature) => feature.geometry?.type === 'Point');
+        expect(markers).toHaveLength(1);
+        expect(markers[0].geometry.coordinates).toEqual([expect.closeTo(x, 1), expect.closeTo(y, 1)]);
+        expect(markers[0].properties.ms_style).toMatchObject({
+            graphicWidth: expect.closeTo(MARKER.width, 3),
+            graphicHeight: MARKER.height,
+            graphicXOffset: expect.closeTo(-MARKER.width / 2, 3),
+            graphicYOffset: -MARKER.height,
+            rotation: 0,
+            graphicOpacity: 1
+        });
+
+        // The PDF draws the icon at that size, in points, with its tip on the point.
+        const [page0] = spec.pages;
+        const metresPerPoint = page0.scale * 0.0254 / 72;
+        const [left, bottom, width, height] = pdfMapBox(pdf);
+        expect(pdfImages(pdf)).toContainEqual({
+            scale: expect.closeTo(MARKER.height / MARKER.iconHeight, 3),
+            x: expect.closeTo(left + width / 2 + (x - page0.center[0]) / metresPerPoint - MARKER.width / 2, 1),
+            y: expect.closeTo(bottom + height / 2 + (y - page0.center[1]) / metresPerPoint, 1)
+        });
     });
 
     test('A vertex removed from an annotation polygon is left out of the map and of the print', fromScenario('Maps/Options/Annotations — Edit Coordinate on Annotation'), async({ page, api, data }) => {

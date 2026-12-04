@@ -223,6 +223,13 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
         const GREEN = '#00ff00';
         const plot = page.locator('.js-plotly-plot').first();
         const bars = plot.locator('.barlayer .trace').first().locator('.point path');
+        const fills = (chart) => chart.locator('.barlayer .trace .point path').evaluateAll((paths) => paths.map((path) => path.style.fill));
+        // Side of the second X axis and whether its labels are drawn above those of the first.
+        const secondXAxis = (chart) => chart.evaluate((element) => {
+            const top = (selector) => Math.min(...[...element.querySelectorAll(selector)].map((label) => label.getBoundingClientRect().top));
+
+            return { side: element._fullLayout.xaxis2.side, labelsAbove: top('.x2tick text') < top('.xtick text') };
+        });
 
         await test.step('A bar chart of the population by category', async() => {
             await openMap(page, data);
@@ -266,8 +273,16 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
             // The classified trace is drawn as one trace for each category, coloured with
             // the two ends of the Viridis ramp, and listed under the attribute in the legend.
             await expect(plot.locator('.infolayer .legend .legendtext')).toHaveText(['Sum(population)', 'category', 'capital', 'city'], { timeout: 20000 });
-            await expect.poll(() => plot.locator('.barlayer .trace .point path').evaluateAll((paths) => paths.map((path) => path.style.fill)))
+            await expect.poll(() => fills(plot))
                 .toEqual(['rgb(0, 255, 0)', 'rgb(0, 255, 0)', 'rgb(68, 1, 84)', 'rgb(254, 232, 37)']);
+        });
+
+        await test.step('The classification style is customized with the ramp reversed', async() => {
+            await page.getByText('Reverse ramp color', { exact: true }).click();
+            await test.step('Check: the bars of the classified trace swap the two ends of the ramp', async() => {
+                await expect.poll(() => fills(plot), { timeout: 20000 })
+                    .toEqual(['rgb(0, 255, 0)', 'rgb(0, 255, 0)', 'rgb(254, 232, 37)', 'rgb(68, 1, 84)']);
+            });
         });
 
         await test.step('The Y axis gets a prefix in the Axes tab', async() => {
@@ -302,11 +317,21 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
             await expect(page.locator('.Select-value').filter({ hasText: 'E2E counts' })).toHaveCount(1);
         });
 
+        await test.step('The new X axis is moved to the top side', async() => {
+            expect(await secondXAxis(plot)).toEqual({ side: 'bottom', labelsAbove: false });
+            await page.getByRole('radio', { name: 'Top', exact: true }).check();
+            await test.step('Check: the plot draws the labels of the second X axis above the bars', async() => {
+                await expect.poll(() => secondXAxis(plot), { timeout: 10000 }).toEqual({ side: 'top', labelsAbove: true });
+            });
+        });
+
         await test.step('The chart is saved on the map', async() => {
             await saveWithTitle(page, 'E2E chart');
             const saved = widgetCard(page, 'E2E chart').locator('.js-plotly-plot');
             await expect(saved.locator('.barlayer .trace')).toHaveCount(3, { timeout: 30000 });
             await expect(saved.locator('.g-x2title')).toHaveText('E2E counts');
+            expect(await secondXAxis(saved)).toEqual({ side: 'top', labelsAbove: true });
+            expect(await fills(saved)).toEqual(['rgb(0, 255, 0)', 'rgb(0, 255, 0)', 'rgb(254, 232, 37)', 'rgb(68, 1, 84)']);
         });
     });
 

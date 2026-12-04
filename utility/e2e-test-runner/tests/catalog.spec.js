@@ -306,10 +306,26 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await pickSetting(page, catalog, 'Tile', 'image/png; mode=8bit');
         await saveService(page, catalog);
 
+        // The saved service opens again with the format set.
+        await editService(page, catalog);
+        await expect(settingSelect(catalog, 'Tile').locator('.Select-value-label')).toHaveText('image/png; mode=8bit');
+        await saveService(page, catalog);
+
         const getMap = nextGetMap(page);
         await addFixtureAndOpenSettings(page, catalog, 'eye-open');
-        expect(new URL((await getMap).url()).searchParams.get('FORMAT')).toBe('image/png; mode=8bit');
+        const loaded = new URL((await getMap).url()).searchParams;
+        expect(loaded.get('FORMAT')).toBe('image/png; mode=8bit');
         await expect(page.locator('.ms-display-form .format-select .Select-value-label')).toHaveText('image/png; mode=8bit');
+
+        // The tiles of the next zoom level, half as wide, are requested in the same format.
+        const tileWidth = (params) => {
+            const [minx, , maxx] = params.get('BBOX').split(',').map(Number);
+            return maxx - minx;
+        };
+        const zoomedGetMap = page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME))
+            && tileWidth(new URL(r.url()).searchParams) < tileWidth(loaded) * 0.75);
+        await page.locator('button.square-button.btn-primary:has(.glyphicon-plus)').click();
+        expect(new URL((await zoomedGetMap).url()).searchParams.get('FORMAT')).toBe('image/png; mode=8bit');
     });
 
     test('Single tile set on a WMS service applies to its layers', fromScenario('Maps/Options/Catalog — Allow the Single Tile size on WMS service (@GH-8905)'), async({ page, data }) => {

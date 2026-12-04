@@ -2,7 +2,7 @@ import { test, expect, fromScenario } from './fixtures.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { openDashboard } from './helpers/dashboard.js';
-import { openGeostory } from './helpers/geostory.js';
+import { openGeostory, enterEditMode, addSection } from './helpers/geostory.js';
 import { textDashboard, titledStory } from './helpers/content.js';
 
 /**
@@ -30,11 +30,17 @@ const TYPES = [
         names: { link: 'Share via direct link a gesotory', embed: 'Share via Embed code a geostory', permalink: 'Geostory - Share via Permalink (@GH-9250 @GH-9335)' },
         create: (data, text) => data.geostory({ data: titledStory([text, `${text} second`]) }),
         open: openGeostory,
-        // The two title sections of the story.
-        async expectContent(target, text) {
+        // Adds a title section, left empty, without saving the story.
+        async customize(page) {
+            await enterEditMode(page);
+            await addSection(page, 'title');
+        },
+        // The two title sections of the story, then the empty one of a customized story.
+        async expectContent(target, text, { customized = false } = {}) {
+            const texts = [text, `${text} second`, ...(customized ? [''] : [])];
             const sections = target.locator('.ms-section');
-            await expect(sections).toHaveCount(2, { timeout: 30000 });
-            await expect(sections).toHaveText([text, `${text} second`]);
+            await expect(sections).toHaveCount(texts.length, { timeout: 30000 });
+            await expect(sections).toHaveText(texts);
         },
         async openShare(page) {
             // The menu of the story can ignore a click while the story is still loading.
@@ -135,8 +141,13 @@ for (const type of TYPES) {
             let dialog;
             let link;
 
+            await test.step(`Open the ${type.label}`, () => type.open(page, resource.id));
+
+            if (type.customize) {
+                await test.step(`Customize the ${type.label} without saving it`, () => type.customize(page));
+            }
+
             await test.step('Open the share dialog on the Permalink tab', async() => {
-                await type.open(page, resource.id);
                 dialog = await shareDialog(page, type);
                 await dialog.getByRole('tab', { name: 'Permalink' }).click();
             });
@@ -164,11 +175,12 @@ for (const type of TYPES) {
                 expect(await api.getPermissionGroups(permalink.id)).toContain('everyone');
             });
 
-            await test.step(`Paste the link on a new page: the ${type.label} is shown`, async() => {
+            await test.step('Paste the link on a new page', async() => {
                 const opened = await page.context().newPage();
                 try {
                     await opened.goto(link);
-                    await type.expectContent(opened, text);
+                    await test.step(`Check: the ${type.label} is shown${type.customize ? ', with the unsaved customization' : ''}`, () =>
+                        type.expectContent(opened, text, { customized: Boolean(type.customize) }));
                 } finally {
                     await opened.close();
                 }

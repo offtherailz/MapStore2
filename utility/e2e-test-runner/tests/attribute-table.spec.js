@@ -927,6 +927,10 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
 
             await toolbar(page, 'fg-edit-mode').click();
             await expect(toolbar(page, 'fg-draw-feature')).toHaveCount(0);
+            // Beside leaving the edit mode, the only tool shown is Add New Feature.
+            await expect.poll(() => grid(page).locator('button[id^="fg-"]').filter({ visible: true })
+                .evaluateAll((buttons) => buttons.map((button) => button.id))).toEqual(['fg-back-view', 'fg-add-feature']);
+            await expect(toolbar(page, 'fg-add-feature')).toBeEnabled();
             await toolbar(page, 'fg-add-feature').click();
             // The new row is the one without values yet.
             const newRow = rows(page).filter({ hasNotText: /[A-Za-z0-9]/ });
