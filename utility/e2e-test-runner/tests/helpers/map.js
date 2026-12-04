@@ -140,6 +140,28 @@ function layerToolbarButton(page, glyph) {
     return page.locator(`button.toc-toolbar-button:has(.glyphicon-${glyph})`);
 }
 
+/**
+ * Denominator of the scale of the map, read in the footer of the viewer: 18489335 when
+ * the footer shows "1 : 18489335".
+ */
+async function scaleDenominator(page) {
+    const text = await page.locator('#mapstore-scalebox select option:checked').innerText();
+
+    return Number(text.replace(/^1\s*:\s*/, ''));
+}
+
+/**
+ * Opens the import tool of the map and selects a file in it. A map file replaces the map;
+ * a vector file opens the dialog of its style, which the caller completes.
+ *
+ * @param {string|{name: string, mimeType: string, buffer: Buffer}} file path or content of the file
+ */
+async function importFile(page, file) {
+    await page.locator('button:has(.glyphicon-upload)').first().click();
+    await expect(page.getByText('Drop your map context or vector files here')).toBeVisible();
+    await page.locator('input[type="file"]').setInputFiles(file);
+}
+
 export {
     FIXTURE_LAYER_NAME,
     FIXTURE_LAYER_TITLE,
@@ -150,5 +172,7 @@ export {
     openMapViewer,
     openLayersDrawer,
     selectLayerNode,
-    layerToolbarButton
+    layerToolbarButton,
+    scaleDenominator,
+    importFile
 };

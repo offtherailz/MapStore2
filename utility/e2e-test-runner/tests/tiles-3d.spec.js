@@ -2,9 +2,9 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
-import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, fixtureLayer, fixtureTableLayer, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
+import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, fixtureLayer, fixtureTableLayer, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, scaleDenominator } from './helpers/map.js';
 import { saveFromViewer } from './helpers/details.js';
-import { countColor, decodePng } from './helpers/pixels.js';
+import { countColor, decodePng, findShapes } from './helpers/pixels.js';
 
 // The 3D Tiles fixture of the geoserver profile (scripts/make-3dtiles-fixture.mjs): one
 // tile near Pisa with two boxes, a building of 100 m and, 150 m east of it, a shed of 10 m.
@@ -26,6 +26,9 @@ const DRAPED_GREEN = '#a8f3a8';
 const GROUND_GREEN = '#80ff80';
 const BLUE = '#0000ff';
 const RED = '#ff0000';
+const WHITE = '#ffffff';
+/** Fill of a new rule of the style editor, before a colour is picked. */
+const RULE_GREY = '#c8c8c8';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined });
 
@@ -64,6 +67,15 @@ function tilesMap(layers = [tilesLayer()]) {
     return { version: 2, map: { projection: 'EPSG:900913', center: { x: BUILDING.lon, y: BUILDING.lat, crs: 'EPSG:4326' }, zoom: 16, layers: [background(), ...layers] } };
 }
 
+/** The map of `tilesMap` with no layer, 20 km away from the building and zoomed out: the boxes would be a pixel. */
+function farMap() {
+    const config = tilesMap([]);
+    config.map.center = { x: BUILDING.lon + 0.2, y: BUILDING.lat + 0.1, crs: 'EPSG:4326' };
+    config.map.zoom = 11;
+
+    return config;
+}
+
 function globe(page) {
     return page.locator('.cesium-widget');
 }
@@ -94,9 +106,19 @@ function sceneState(page) {
         return {
             tilesets,
             globeLoaded: scene.globe.tilesLoaded,
+            imagery: scene.imageryLayers.length,
             camera: { longitude: longitude * 180 / Math.PI, latitude: latitude * 180 / Math.PI, height }
         };
     });
+}
+
+/** Reads how many tilesets the scene holds, how many of them are loaded, and its imagery layers. */
+function sceneLayers(page) {
+    return async() => {
+        const { tilesets, imagery } = await sceneState(page);
+
+        return { tilesets: tilesets.length, loaded: tilesets.filter(({ loaded }) => loaded).length, imagery };
+    };
 }
 
 /** Centre of the globe, where the maps of this suite put the building. */
@@ -109,6 +131,8 @@ async function globeCentre(page) {
 /** Size in pixels of the part of the globe that holds the two boxes, around the centre of the building. */
 const BOX_CLIP = { width: 240, height: 160 };
 const BOX_AREA = BOX_CLIP.width * BOX_CLIP.height;
+/** Pixels of the two boxes in that part, seen from above at the zoom of the maps of this suite. */
+const BOX_PIXELS = 2624;
 
 /**
  * Pixels drawn in a colour in the part of the globe that holds the two boxes. The panels
@@ -120,9 +144,33 @@ async function boxPixels(page, color = BOX_GREY, tolerance = color === BOX_GREY 
     return countColor(await page.screenshot({ clip: { x: x - 80, y: y - 80, ...BOX_CLIP } }), color, tolerance);
 }
 
-/** Pixels of the whole globe drawn in the colour of the boxes, for the maps with no panel over it. */
-async function globePixels(page) {
-    return countColor(await globe(page).screenshot(), BOX_GREY, 10);
+/**
+ * Pixels of each box drawn on the globe, the bigger first, for the maps whose camera is not
+ * over the building. Only the part of the globe that the layers drawer, the search bar and
+ * the toolbars leave free is read: the borders of the panels have the grey of the boxes.
+ */
+async function drawnBoxes(page) {
+    const box = await globe(page).boundingBox();
+    const clip = { x: box.x + 305, y: box.y + 60, width: box.width - 405, height: box.height - 120 };
+
+    return findShapes(await page.screenshot({ clip }), BOX_GREY, { tolerance: 10, minSize: 100 })
+        .map(({ size }) => size)
+        .sort((first, second) => second - first);
+}
+
+/**
+ * Waits for the globe to draw the building and the shed, and nothing else in their grey,
+ * with the given pixels each, within 5%.
+ *
+ * @param {number[]} expected pixels of the building and of the shed
+ */
+async function expectDrawnBoxes(page, expected) {
+    await expect.poll(async() => {
+        const drawn = await drawnBoxes(page);
+        const close = drawn.length === expected.length && drawn.every((size, index) => Math.abs(size - expected[index]) <= expected[index] * 0.05);
+
+        return close ? expected : drawn;
+    }, { timeout: 30000, message: 'pixels of the building and of the shed drawn on the globe' }).toEqual(expected);
 }
 
 /**
@@ -130,7 +178,11 @@ async function globePixels(page) {
  * for the pixels on the edges.
  */
 async function expectBoxPixels(page, expected, { color, colorTolerance, tolerance = 30 } = {}) {
-    await expect.poll(async() => Math.abs(await boxPixels(page, color, colorTolerance) - expected), { timeout: 20000 }).toBeLessThanOrEqual(tolerance);
+    await expect.poll(async() => {
+        const drawn = await boxPixels(page, color, colorTolerance);
+
+        return Math.abs(drawn - expected) <= tolerance ? expected : drawn;
+    }, { timeout: 20000, message: `pixels of the boxes drawn in ${color ?? BOX_GREY}, within ${Math.round(tolerance)}` }).toBe(expected);
 }
 
 /**
@@ -144,7 +196,7 @@ async function settledBoxPixels(page, color, tolerance) {
         pixels = await boxPixels(page, color, tolerance);
 
         return pixels === previous;
-    }, { timeout: 20000, intervals: [500] }).toBe(true);
+    }, { timeout: 20000, intervals: [500], message: 'the pixels of the boxes stop changing' }).toBe(true);
 
     return pixels;
 }
@@ -212,6 +264,24 @@ async function topBrightness(page) {
     return pixels[0];
 }
 
+/**
+ * Red of the roof, out of 255, under each light. The flashlight shines from the camera, right
+ * above the roof. Over the building the sun of 21 June at 11:00 UTC is within a degree of its
+ * highest of the year, and the one of 00:00 UTC is under the horizon, where the roof is left
+ * with the ambient light: the sun of any other time lights the roof between these two.
+ */
+const ROOF = { flashlight: 229, noon: 203, night: 105 };
+const ROOF_TOLERANCE = 8;
+
+/** Waits for the roof of the building to be lit as expected. */
+async function expectRoof(page, expected) {
+    await expect.poll(async() => {
+        const drawn = await topBrightness(page);
+
+        return Math.abs(drawn - expected) <= ROOF_TOLERANCE ? expected : drawn;
+    }, { timeout: 15000, message: 'red of the roof of the building' }).toBe(expected);
+}
+
 /** Time of the clock of the scene, which sets the position of the sun, and whether it runs. */
 function sceneClock(page) {
     return page.evaluate(() => {
@@ -251,6 +321,15 @@ function collectErrors(page) {
     return errors;
 }
 
+/**
+ * Where the camera goes when the tileset is added from its 3D Tiles service to a 2D map, and
+ * the pixels of the building and of the shed seen from there.
+ */
+const CATALOG_VIEW = { longitude: 10.4012, height: 610.35, boxes: [50276, 5548] };
+
+/** The same for the record of the CSW service, added to the globe with the catalog open. */
+const CSW_VIEW = { longitude: 10.4012, height: 1331.7, boxes: [8447, 1154] };
+
 describeIfFeature('cesium', '3D Tiles', () => {
     test.beforeEach(async({ page }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
@@ -260,7 +339,7 @@ describeIfFeature('cesium', '3D Tiles', () => {
 
     test('A tileset is added from the catalog and drawn in 3D', fromScenario('Maps/Options/Cesium — 3D Tiles layer'), async({ page, data }) => {
         const errors = collectErrors(page);
-        const map = await data.map({ data: tilesMap([]) });
+        const map = await data.map({ data: farMap() });
         await openMapViewer(page, map.id);
         const catalog = page.locator('.ms-catalog-panel');
 
@@ -278,38 +357,39 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await read;
         });
 
-        await test.step('The service has one record, the tileset: add it to the map', async() => {
+        await test.step('The service has one record, the tileset: add it to the map, which zooms to it', async() => {
             const records = catalog.locator('.ms-catalog-card');
             await expect(records).toHaveCount(1, { timeout: 20000 });
             await expect(records).toContainText('E2E tiles service');
             await expect(records).toContainText('v. 1.0');
+            await expect.poll(() => scaleDenominator(page)).toBe(288896);
             await records.locator('button:has(.glyphicon-plus)').first().click();
             await expect(page.locator('.ms-node-layer').filter({ hasText: 'E2E tiles service' })).toBeVisible({ timeout: 15000 });
+            // Zoom level 18 frames the two boxes.
+            await expect.poll(() => scaleDenominator(page)).toBe(2257);
             await catalog.locator('button:has(.glyphicon-1-close)').first().click();
         });
 
-        const before = await test.step('Switch to 3D: the tile is requested and the boxes are drawn', async() => {
+        const before = await test.step('Switch to 3D: the tile is requested and the boxes are drawn, under the camera', async() => {
             const tile = page.waitForResponse((response) => response.url() === TILE_URL && response.ok(), { timeout: 30000 });
             await enter3D(page);
             await tile;
             await sceneLoaded(page);
-            // The map is zoomed to the tileset when the layer is added.
-            let pixels = 0;
-            await expect.poll(async() => {
-                const previous = pixels;
-                pixels = await globePixels(page);
+            // The camera is over the extent of the tileset, at the height of zoom level 18.
+            const { camera } = await sceneState(page);
+            expect(camera.longitude).toBeCloseTo(CATALOG_VIEW.longitude, 3);
+            expect(camera.latitude).toBeCloseTo(BUILDING.lat, 3);
+            expect(camera.height).toBeCloseTo(CATALOG_VIEW.height, 0);
+            await expectDrawnBoxes(page, CATALOG_VIEW.boxes);
 
-                return pixels > 500 && pixels === previous;
-            }, { timeout: 30000, intervals: [500] }).toBe(true);
-
-            return { pixels, height: (await sceneState(page)).camera.height };
+            return { pixels: CATALOG_VIEW.boxes[0] + CATALOG_VIEW.boxes[1], height: camera.height };
         });
 
         await test.step('Zoom in: the boxes get bigger and the page logs no error', async() => {
             await page.mouse.move(...await globeCentre(page));
             await page.mouse.wheel(0, -300);
             await expect.poll(async() => (await sceneState(page)).camera.height, { timeout: 15000 }).toBeLessThan(before.height * 0.9);
-            await expect.poll(() => globePixels(page), { timeout: 15000 }).toBeGreaterThan(before.pixels * 1.2);
+            await expect.poll(async() => (await drawnBoxes(page)).reduce((sum, size) => sum + size, 0), { timeout: 15000 }).toBeGreaterThan(before.pixels * 1.2);
             expect(errors).toEqual([]);
         });
     });
@@ -326,7 +406,7 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await tile;
             await openLayersDrawer(page);
             await expect(node('E2E tileset')).toBeVisible({ timeout: 30000 });
-            await expect.poll(() => boxPixels(page), { timeout: 30000 }).toBeGreaterThan(500);
+            await expectBoxPixels(page, BOX_PIXELS);
         });
 
         await test.step('Two tilesets and a WMS layer: the map opens in 3D with the three layers', async() => {
@@ -337,30 +417,53 @@ describeIfFeature('cesium', '3D Tiles', () => {
                 await expect(node(title)).toBeVisible({ timeout: 30000 });
             }
             await expect.poll(async() => (await sceneState(page)).tilesets.filter(({ loaded }) => loaded).length, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
+            // The two tilesets are the same boxes, drawn in the same place.
+            await expectBoxPixels(page, BOX_PIXELS);
+            // The WMS layer is on the globe, over the background of the map.
+            await expect.poll(async() => (await sceneState(page)).imagery, { timeout: 30000 }).toBeGreaterThanOrEqual(2);
         });
     });
 
     test('The layers of the URL actions are added once', fromScenario('Maps — Map view query parameter for 3D tiles'), async({ page, data }) => {
-        // The actions of the URL are run on the first layer that loads and again on the first
-        // change of the 3D view (readQueryParamsOnMapEpic in epics/queryparams.js), so the
-        // layers are added twice when the two do not happen together. On a map with no layer
-        // of its own the first layer that loads is the WMS one the actions add: every layer
-        // is then added a second time.
+        // The actions of the URL are run from two places that know nothing of each other
+        // (readQueryParamsOnMapEpic in epics/queryparams.js): on the first layer that loads,
+        // and on the first change of the view when the map is already in 3D at that moment.
+        // The map of this test has no layer of its own, so its layers are never added once.
+        // When the first change of the view comes from the 2D map, nothing runs the actions
+        // and no layer is added. When it comes from the globe, the actions run, the WMS layer
+        // they add loads and they run again: every layer is added twice. Which of the two
+        // happens changes from one load of the page to the other, and cannot be chosen from
+        // here; both fail on the checks of the table of contents below.
         test.fail();
+        test.setTimeout(90000);
         const config = tilesMap([]);
         config.map.layers = [];
         const map = await data.map({ data: config });
-        const titles = page.locator('.ms-node-layer .ms-node-title');
+        // From the top of the table of contents.
+        const expected = [FIXTURE_LAYER_TITLE, 'E2E second tileset', 'E2E first tileset'];
+        const listed = () => page.locator('.ms-node-layer .ms-node-title').allInnerTexts();
 
         await openWithLayers(page, map, ['E2E first tileset', 'E2E second tileset', FIXTURE_LAYER_NAME], urlSources());
         await expect(globe(page).locator('canvas')).toBeVisible({ timeout: 30000 });
         await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
-        await expect(titles.filter({ hasText: FIXTURE_LAYER_TITLE }).first()).toBeVisible({ timeout: 30000 });
-        // Gives a second addition the time to happen before the layers are counted.
-        await expect(async() => {
-            expect(await titles.count()).toBeGreaterThan(3);
-        }).toPass({ timeout: 10000 }).catch(() => {});
-        await expect(titles).toHaveText([FIXTURE_LAYER_TITLE, 'E2E second tileset', 'E2E first tileset']);
+
+        await test.step('Check: every layer of the URL actions is in the table of contents', async() => {
+            await expect.poll(async() => {
+                const titles = await listed();
+
+                return expected.filter((title) => !titles.includes(title));
+            }, { timeout: 30000, message: 'layers of the URL actions missing from the table of contents' }).toEqual([]);
+        });
+
+        await test.step('Check: each layer is in the table of contents once, and drawn on the globe', async() => {
+            // A second run of the actions follows the first by the time the WMS layer takes
+            // to load: the table of contents is watched for that long before it is read.
+            await expect.poll(async() => (await listed()).length, { timeout: 10000 }).toBeGreaterThan(expected.length).catch(() => {});
+            expect(await listed(), 'layers in the table of contents, each layer of the URL actions once').toEqual(expected);
+            await expect.poll(sceneLayers(page), { timeout: 30000, message: 'tilesets and imagery layers of the globe' })
+                .toEqual({ tilesets: 2, loaded: 2, imagery: 1 });
+            await expectBoxPixels(page, BOX_PIXELS);
+        });
     });
 
     test('Identify shows the attributes of the clicked 3D Tiles feature', fromScenario('Maps/Options/Get_Feature_Info — GFI for 3D Tiles'), async({ page, data }) => {
@@ -384,9 +487,13 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await expect(panel).not.toContainText(BUILDING.attributes.name);
         });
 
-        await test.step('Click the ground: no feature is shown', async() => {
+        await test.step('Click the ground: the panel says that the point has no information', async() => {
             await page.mouse.click(x, y + 150);
-            await expect(panel).not.toContainText(SHED.attributes.name, { timeout: 20000 });
+            await expect(panel).toContainText('There is no information available for this point', { timeout: 20000 });
+            // 150 pixels are about 330 m south of the building.
+            await expect(panel).toContainText('Lat: 43.717 - Long: 10.4');
+            await expect(panel).toHaveClass(/identify-active/);
+            await expect(panel).not.toContainText(SHED.attributes.name);
             await expect(panel).not.toContainText(BUILDING.attributes.name);
         });
     });
@@ -425,11 +532,14 @@ describeIfFeature('cesium', '3D Tiles', () => {
             expect(await boxPixels(page)).toBe(all);
         });
 
+        let unpicked;
         await test.step('Add a fill rule and pick blue: both boxes are drawn in blue', async() => {
             await editor.locator('button:has(.glyphicon-polygon-plus)').click();
             await expect(editor.locator('.ms-style-rule')).toHaveCount(1);
             // The default fill of a new rule is a darker grey.
             await expect.poll(() => boxPixels(page), { timeout: 20000 }).toBeLessThan(all / 10);
+            unpicked = await settledBoxPixels(page, RULE_GREY, 5);
+            expect(unpicked).toBeGreaterThan(all * 0.9);
             await editor.locator('.ms-symbolizer-field-wrapper').filter({ hasText: 'Fill color' }).locator('.ms-color-picker-swatch').click();
             const hex = page.locator('.ms-sketch-picker input').first();
             await hex.fill('0000FF');
@@ -443,7 +553,8 @@ describeIfFeature('cesium', '3D Tiles', () => {
 
         await test.step('Undo: the boxes go back to the previous colour; redo: blue again', async() => {
             await undo.click();
-            await expect.poll(() => boxPixels(page, BLUE), { timeout: 20000 }).toBe(0);
+            await expectBoxPixels(page, unpicked, { color: RULE_GREY, colorTolerance: 5 });
+            expect(await boxPixels(page, BLUE)).toBe(0);
             await expect(redo).not.toHaveClass(/\bdisabled\b/);
             await redo.click();
             await expectBoxPixels(page, blue, { color: BLUE });
@@ -457,6 +568,8 @@ describeIfFeature('cesium', '3D Tiles', () => {
             shed = await settledBoxPixels(page, BLUE);
             expect(shed).toBeGreaterThan(100);
             expect(await boxPixels(page)).toBe(0);
+            // The building is drawn in no colour: but for the shed and its edges, only the white ground is left.
+            await expectBoxPixels(page, BOX_AREA - shed, { color: WHITE, colorTolerance: 5, tolerance: 60 });
         });
 
         await test.step('Filter the rule by name: only the building is drawn', async() => {
@@ -470,11 +583,10 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await expectBoxPixels(page, blue - shed, { color: BLUE });
             await saveFromViewer(page);
             const { style } = (await api.getData(map.id)).map.layers.find(({ id }) => id === 'e2e_tiles');
+            const filter = "((!(${name} === undefined || ${name} === null) && ${name} === 'E2E building'))";
             expect(style.format).toBe('3dtiles');
-            expect(style.body.show).toContain("${name} === 'E2E building'");
-            expect(style.body.color.conditions).toHaveLength(2);
-            expect(style.body.color.conditions[0][0]).toBe(style.body.show);
-            expect(style.body.color.conditions[0][1]).toBe("color('#0000ff', 1)");
+            // Only the features of the rule are shown, in its colour; white is the colour of the features of no rule.
+            expect(style.body).toEqual({ show: filter, color: { conditions: [[filter, "color('#0000ff', 1)"], [true, "color('#ffffff', 1)"]] } });
         });
     });
 
@@ -585,8 +697,8 @@ describeIfFeature('cesium', '3D Tiles', () => {
         await test.step('Inverse: only the tiles outside the polygon are drawn', async() => {
             await panel.getByLabel('Inverse', { exact: true }).click();
             await expect(panel.getByLabel('Inverse', { exact: true })).toBeChecked();
-            // The masked tiles are outlined, so the two parts do not add up to the pixel.
-            await expectBoxPixels(page, all - east, { tolerance: all * 0.15 });
+            // The masked tiles are outlined, so the two parts do not add up to the pixel: 7% of the boxes is missing.
+            await expectBoxPixels(page, all - east, { tolerance: all * 0.1 });
             west = await settledBoxPixels(page);
         });
 
@@ -726,6 +838,13 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await closeSettings();
         };
 
+        /** The clock of the scene runs, at the time of the run. */
+        const expectCurrentTime = async() => {
+            const clock = await sceneClock(page);
+            expect(clock.running).toBe(true);
+            expect(Math.abs(Date.parse(clock.time) - Date.now())).toBeLessThan(120000);
+        };
+
         let sun;
         await test.step('Open the settings: the lighting options are listed, the sunlight is selected', async() => {
             await openSettings();
@@ -734,37 +853,34 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await expect(page.locator('.Select-option')).toHaveText(['Sunlight', 'Flashlight', 'Specific UTC Date-Time']);
             await page.locator('.Select-option').filter({ hasText: 'Sunlight' }).click();
             await closeSettings();
-            // The light of the sun at the time of the run.
+            // The roof is lit by the sun of the time of the run, whatever that is.
+            await expectCurrentTime();
             sun = await topBrightness(page);
+            expect(sun).toBeGreaterThanOrEqual(ROOF.night - ROOF_TOLERANCE);
+            expect(sun).toBeLessThanOrEqual(ROOF.noon + ROOF_TOLERANCE);
         });
 
-        let flashlight;
-        await test.step('Flashlight: the roof is lit from the camera, more than by the sun', async() => {
+        await test.step('Flashlight: the roof is lit from the camera, more than by any sun', async() => {
             await openSettings();
             await selectLighting('Flashlight');
             await closeSettings();
-            await expect.poll(() => topBrightness(page), { timeout: 15000 }).toBeGreaterThan(Math.max(220, sun + 10));
-            flashlight = await topBrightness(page);
+            await expectRoof(page, ROOF.flashlight);
         });
 
         await test.step('Sunlight: the roof is lit by the sun of the current time again', async() => {
             await openSettings();
             await selectLighting('Sunlight');
             await closeSettings();
-            await expect.poll(() => topBrightness(page), { timeout: 15000 }).toBeLessThan(flashlight - 10);
-            const clock = await sceneClock(page);
-            expect(clock.running).toBe(true);
-            expect(Math.abs(Date.parse(clock.time) - Date.now())).toBeLessThan(120000);
+            await expectRoof(page, sun);
+            await expectCurrentTime();
         });
 
-        let night;
-        await test.step('Specific UTC date and time, at night: the roof is dark', async() => {
+        await test.step('Specific UTC date and time, at night: the roof is left with the ambient light', async() => {
             await openSettings();
             await selectLighting('Specific UTC Date-Time');
             await setDateTime('Jun 21, 2024 12:00 AM');
             await expect.poll(() => sceneClock(page), { timeout: 15000 }).toEqual({ time: '2024-06-21T00:00:00Z', running: false });
-            await expect.poll(() => topBrightness(page), { timeout: 15000 }).toBeLessThan(150);
-            night = await topBrightness(page);
+            await expectRoof(page, ROOF.night);
         });
 
         await test.step('The same day at noon: the roof is in the light of the sun', async() => {
@@ -772,8 +888,7 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await expect(dateTime).toHaveValue('Jun 21, 2024 12:00 AM');
             await setDateTime('Jun 21, 2024 11:00 AM');
             await expect.poll(() => sceneClock(page), { timeout: 15000 }).toEqual({ time: '2024-06-21T11:00:00Z', running: false });
-            await expect.poll(() => topBrightness(page), { timeout: 15000 }).toBeGreaterThan(night + 50);
-            expect(await topBrightness(page)).toBeLessThan(flashlight);
+            await expectRoof(page, ROOF.noon);
         });
 
         await test.step('Save: the lighting is saved with the map', async() => {
@@ -786,30 +901,45 @@ describeIfFeature('cesium', '3D Tiles', () => {
         // The record a metadata catalog returns for a 3D Tiles resource: its format tells
         // the type of the resource and its URI is the tileset.
         const CSW_URL = new URL('/e2e-www/e2e_3dtiles/csw', TILESET_URL).href;
-        await page.route(`${CSW_URL}**`, async(route) => {
-            await route.fulfill({ contentType: 'application/xml', body: `<?xml version="1.0" encoding="UTF-8"?>
-<csw:GetRecordsResponse xmlns:csw="http://www.opengis.net/cat/csw/2.0.2">
-  <csw:SearchStatus timestamp="2024-01-01T00:00:00Z"/>
-  <csw:SearchResults numberOfRecordsMatched="1" numberOfRecordsReturned="1" elementSet="full" nextRecord="0">
+        const RECORD = { title: 'E2E 3D Tiles record', description: 'E2E tileset described by a metadata record' };
+        // The corners of a WGS84 box are read as latitude and longitude.
+        const record = `
     <csw:Record xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dct="http://purl.org/dc/terms/" xmlns:ows="http://www.opengis.net/ows">
       <dc:identifier>e2e:e2e_3dtiles_record</dc:identifier>
-      <dc:title>E2E 3D Tiles record</dc:title>
-      <dct:abstract>E2E tileset described by a metadata record</dct:abstract>
+      <dc:title>${RECORD.title}</dc:title>
+      <dct:abstract>${RECORD.description}</dct:abstract>
       <dc:type>dataset</dc:type>
       <dc:format>3D Tiles</dc:format>
       <ows:BoundingBox crs="urn:ogc:def:crs:::WGS84">
-        <ows:LowerCorner>10.397 43.7185</ows:LowerCorner>
-        <ows:UpperCorner>10.4035 43.7215</ows:UpperCorner>
+        <ows:LowerCorner>43.7185 10.397</ows:LowerCorner>
+        <ows:UpperCorner>43.7215 10.4035</ows:UpperCorner>
       </ows:BoundingBox>
       <dc:URI protocol="WWW:DOWNLOAD" description="access point">${TILESET_URL}</dc:URI>
-    </csw:Record>
+    </csw:Record>`;
+        // The catalogue holds that record only, and answers a search as a catalogue does:
+        // with the record when no text is searched or its title or abstract contain the text.
+        await page.route(`${CSW_URL}**`, async(route) => {
+            const [, text = ''] = (route.request().postData() ?? '').match(/<ogc:Literal>%(.*?)%<\/ogc:Literal>/) ?? [];
+            const found = `${RECORD.title} ${RECORD.description}`.toLowerCase().includes(text.toLowerCase()) ? 1 : 0;
+            await route.fulfill({ contentType: 'application/xml', body: `<?xml version="1.0" encoding="UTF-8"?>
+<csw:GetRecordsResponse xmlns:csw="http://www.opengis.net/cat/csw/2.0.2">
+  <csw:SearchStatus timestamp="2024-01-01T00:00:00Z"/>
+  <csw:SearchResults numberOfRecordsMatched="${found}" numberOfRecordsReturned="${found}" elementSet="full" nextRecord="0">${found ? record : ''}
   </csw:SearchResults>
 </csw:GetRecordsResponse>` });
         });
-        const map = await data.map({ data: tilesMap([]) });
+        const map = await data.map({ data: farMap() });
         await openMapViewer(page, map.id);
         await enter3D(page);
         const catalog = page.locator('.ms-catalog-panel');
+        const records = catalog.locator('.ms-catalog-card');
+        /** Searches a text in the catalog and waits for the answer of the service to that search. */
+        const search = async(text) => {
+            const answer = page.waitForResponse((response) => response.url().startsWith(CSW_URL) && (response.request().postData() ?? '').includes(`%${text}%`));
+            await catalog.getByRole('textbox', { name: 'Search' }).fill(text);
+            await page.keyboard.press('Enter');
+            await answer;
+        };
 
         await test.step('Add the CSW service to the catalog', async() => {
             await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
@@ -823,31 +953,39 @@ describeIfFeature('cesium', '3D Tiles', () => {
             await catalog.getByRole('button', { name: 'Save' }).click();
         });
 
-        await test.step('Search the record: it is listed as a 3D Tiles resource', async() => {
-            const search = page.waitForRequest((request) => request.url().startsWith(CSW_URL) && (request.postData() ?? '').includes('E2E 3D Tiles record'));
-            await catalog.getByRole('textbox', { name: 'Search' }).fill('E2E 3D Tiles record');
-            await page.keyboard.press('Enter');
-            await search;
-            const records = catalog.locator('.ms-catalog-card');
+        await test.step('Search a text the record does not have: nothing is listed', async() => {
             await expect(records).toHaveCount(1, { timeout: 20000 });
-            await expect(records).toContainText('E2E 3D Tiles record');
-            await expect(records).toContainText('E2E tileset described by a metadata record');
+            await search('E2E no such record');
+            await expect(records).toHaveCount(0);
+            await expect(catalog).toContainText('No record matched');
         });
 
-        await test.step('Add the record: the layer is in the table of contents and its tiles are drawn', async() => {
+        await test.step('Search the record: it is listed as a 3D Tiles resource', async() => {
+            await search(RECORD.title);
+            await expect(records).toHaveCount(1, { timeout: 20000 });
+            await expect(records).toContainText(RECORD.title);
+            await expect(records).toContainText(RECORD.description);
+        });
+
+        await test.step('Add the record: the layer is in the table of contents, the camera goes to its tiles and they are drawn', async() => {
             const tile = page.waitForResponse((response) => response.url() === TILE_URL && response.ok(), { timeout: 30000 });
-            await catalog.locator('.ms-catalog-card button:has(.glyphicon-plus)').first().click();
-            await expect(page.locator('.ms-node-layer').filter({ hasText: 'E2E 3D Tiles record' })).toBeVisible({ timeout: 15000 });
+            await records.locator('button:has(.glyphicon-plus)').first().click();
+            await expect(page.locator('.ms-node-layer').filter({ hasText: RECORD.title })).toBeVisible({ timeout: 15000 });
             await tile;
             await catalog.locator('button:has(.glyphicon-1-close)').first().click();
             await sceneLoaded(page);
-            await expect.poll(() => globePixels(page), { timeout: 30000 }).toBeGreaterThan(500);
+            // The camera flies from 20 km away to the extent of the record.
+            await expect.poll(async() => (await sceneState(page)).camera.height, { timeout: 15000 }).toBeCloseTo(CSW_VIEW.height, 0);
+            const { camera } = await sceneState(page);
+            expect(camera.longitude).toBeCloseTo(CSW_VIEW.longitude, 3);
+            expect(camera.latitude).toBeCloseTo(BUILDING.lat, 3);
+            await expectDrawnBoxes(page, CSW_VIEW.boxes);
         });
 
         await test.step('Save: the layer is saved as a 3D Tiles layer of the tileset', async() => {
             await saveFromViewer(page);
             const saved = (await api.getData(map.id)).map.layers.find(({ type }) => type === '3dtiles');
-            expect(saved).toMatchObject({ url: TILESET_URL, title: 'E2E 3D Tiles record', visibility: true });
+            expect(saved).toMatchObject({ url: TILESET_URL, title: RECORD.title, visibility: true });
         });
     });
 });

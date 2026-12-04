@@ -404,6 +404,14 @@
         "tests/map-3d.spec.js"
       ]
     },
+    "mobile": {
+      "title": "Mobile viewer",
+      "why": "Map widgets on a phone: one at a time, with arrows to browse them",
+      "active": true,
+      "files": [
+        "tests/mobile.spec.js"
+      ]
+    },
     "cog": {
       "title": "COG layers",
       "why": "COG files: catalog service, identify, band styling, parameters for protected storage, 3D",

@@ -230,6 +230,8 @@ Helpers, in `tests/helpers/`:
 | `auth.js` | `login`, `logout`, `ensureSignedIn`, the account menu, the check that a visitor is asked to sign in |
 | `navigation.js` | `openAppTarget(page, '#/...')`, `homeUrlPattern()`, moving the pointer away from tooltips |
 | `map.js` | The fixture layer, `mapConfig`, `openMapViewer`, the layers drawer and the layer toolbar |
+| `map.js` | `scaleDenominator(page)`: the scale of the map read in the footer, as a number (`18489335` for "1 : 18489335") |
+| `map.js` | `importFile(page, file)`: opens the import tool of the map and selects a file, given as a path or as `{ name, mimeType, buffer }` |
 | `pixels.js` | Colours and shapes drawn on the map (`mapPixels`, `countColor`, `findShapes`) |
 | `dashboard.js`, `geostory.js`, `context.js` | Editors and wizards of dashboards, stories and contexts |
 | `content.js` | Ready-made contents of dashboards, stories and contexts |

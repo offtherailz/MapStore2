@@ -2,11 +2,11 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
+import { openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, scaleDenominator } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { saveFromViewer } from './helpers/details.js';
 import { routeLocalConfig } from './helpers/localConfig.js';
-import { countColor, decodePng } from './helpers/pixels.js';
+import { countColor, decodePng, findShapes } from './helpers/pixels.js';
 
 const WWW = new URL('/e2e-www/', process.env.BASE_URL ?? 'http://localhost:8081/').href;
 
@@ -31,6 +31,9 @@ const YELLOW = '#ffff1e';
 
 /** Colour of the default highlight of the identified feature. */
 const HIGHLIGHT = '#3388ff';
+
+/** Colour of the outline of the points of a vector layer with no style of its own. */
+const POINT_STROKE = '#3075e9';
 
 const SERVICE_TYPES = [{ name: 'csw', label: 'CSW' }, { name: 'wms', label: 'WMS' }];
 
@@ -121,11 +124,33 @@ async function mapPixels(page, color, tolerance) {
     return countColor(await page.locator('.ol-viewport').screenshot(), color, tolerance);
 }
 
-/** Scale denominator shown by the footer of the viewer. */
-async function scaleDenominator(page) {
-    const text = await page.locator('#mapstore-scalebox select option:checked').innerText();
+/** Cities of the FlatGeobuf file that are less than 250 km from the COG, as [longitude, latitude]. */
+const CITIES = { Firenze: [11.2558, 43.7696], Genova: [8.9463, 44.4056] };
 
-    return Number(text.replace(/^1\s*:\s*/, ''));
+/**
+ * Cities drawn as points on the map of `cogMap`, once at a zoom level: the ones with the
+ * outline of a point within 4 pixels of where the map has their coordinates.
+ */
+async function drawnCities(page, zoom) {
+    const mercator = ([lon, lat]) => [6378137 * lon * Math.PI / 180, 6378137 * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360))];
+    const resolution = 2 * Math.PI * 6378137 / 256 / 2 ** zoom;
+    const { center } = cogMap().map;
+    const viewport = page.locator('.ol-viewport');
+    const { width, height } = await viewport.boundingBox();
+    const shapes = findShapes(await viewport.screenshot(), POINT_STROKE);
+
+    return Object.keys(CITIES).filter((city) => {
+        const [x, y] = mercator(CITIES[city]);
+        const [left, top] = [width / 2 + (x - center.x) / resolution, height / 2 - (y - center.y) / resolution];
+
+        return shapes.some((shape) => Math.hypot(shape.x - left, shape.y - top) <= 4);
+    });
+}
+
+/** Zooms the map by picking a scale in the footer of the viewer. */
+async function selectScale(page, denominator) {
+    await page.locator('#mapstore-scalebox select').selectOption({ label: `1 : ${denominator}` });
+    await expect.poll(() => scaleDenominator(page)).toBe(denominator);
 }
 
 /** The band values of the sample pixel, as the identify panel lists them. */
@@ -231,6 +256,8 @@ describeIfFeature('sampleFiles', 'COG layers', () => {
             await expect(catalog.locator('.ms-catalog-card')).toContainText(COG_TITLE);
         });
 
+        /** Yellow pixels of the image when the map frames the file. */
+        let framed;
         await test.step('Click on + of the record: the layer is added and the map zooms to it', async() => {
             await expect.poll(() => scaleDenominator(page)).toBe(18489335);
             expect(await mapPixels(page, YELLOW)).toBe(0);
@@ -239,13 +266,19 @@ describeIfFeature('sampleFiles', 'COG layers', () => {
             // Zoom level 9 frames the extent of the file, one degree wide.
             await expect.poll(() => scaleDenominator(page)).toBe(1155583);
             await expect.poll(() => mapPixels(page, YELLOW), { timeout: 20000 }).toBeGreaterThan(2000);
+            framed = await mapPixels(page, YELLOW);
         });
 
-        await test.step('Select the layer: the toolbar has Zoom to layer', async() => {
+        await test.step('Select the layer and, from another zoom, click on Zoom to layer: the map frames the file again', async() => {
             await catalog.locator('button:has(.glyphicon-1-close)').first().click();
             await openLayersDrawer(page);
             await selectLayerNode(page, COG_TITLE);
-            await expect(layerToolbarButton(page, 'zoom-to')).toBeVisible();
+            // At zoom level 5 the whole image is a few pixels.
+            await selectScale(page, 18489335);
+            await expect.poll(() => mapPixels(page, YELLOW)).toBeLessThan(100);
+            await layerToolbarButton(page, 'zoom-to').click();
+            await expect.poll(() => scaleDenominator(page)).toBe(1155583);
+            await expect.poll(() => mapPixels(page, YELLOW), { timeout: 20000 }).toBe(framed);
         });
 
         await test.step('Hide the layer and save the map', async() => {
@@ -305,9 +338,10 @@ describeIfFeature('sampleFiles', 'COG layers', () => {
         });
 
         await test.step('Click on Zoom to feature: the map zooms in on the point', async() => {
-            const before = await scaleDenominator(page);
+            await expect.poll(() => scaleDenominator(page)).toBe(144448);
             await panel.locator('button:has(.glyphicon-zoom-to)').click();
-            await expect.poll(() => scaleDenominator(page)).toBeLessThan(before);
+            // The closest zoom level of the map, 21.
+            await expect.poll(() => scaleDenominator(page)).toBe(282);
             // The point is still on the map, highlighted.
             await expect.poll(highlighted).toBeGreaterThan(40);
             await expect(panel).toContainText(SAMPLE_INFO);
@@ -393,6 +427,8 @@ describeIfFeature('sampleFiles', 'COG layers', () => {
         /** Resolves with the first range of the file read with the given signature. */
         const signedRead = (url, signature) => page.waitForResponse((response) => response.url().startsWith(url)
             && new URL(response.url()).searchParams.get('sig') === signature && response.status() === 206);
+        /** Zoom level of the scale 1:2311167, where two cities of the file are on the map. */
+        const ZOOM = 8;
         const requests = [];
         page.on('request', (request) => {
             if ([COG_URL, FGB_URL].some((url) => request.url().startsWith(url))) {
@@ -434,7 +470,21 @@ describeIfFeature('sampleFiles', 'COG layers', () => {
             await visibility('e2e_points').click();
             await read;
             const fgbRequests = requests.filter((url) => url.startsWith(FGB_URL));
+            expect(fgbRequests.length).toBeGreaterThan(0);
             expect(fgbRequests.map((url) => new URL(url).searchParams.get('sig'))).toEqual(fgbRequests.map(() => FGB_SIGNATURE));
+        });
+
+        await test.step('Zoom out to the cities around the COG: the points of the FlatGeobuf file are drawn', async() => {
+            const sent = requests.length;
+            await selectScale(page, 2311167);
+            await expect.poll(() => drawnCities(page, ZOOM), { timeout: 20000 }).toEqual(['Firenze', 'Genova']);
+            // The features of the new extent are read with the parameter too.
+            const extentRequests = requests.slice(sent).filter((url) => url.startsWith(FGB_URL));
+            expect(extentRequests.length).toBeGreaterThan(0);
+            expect(extentRequests.map((url) => new URL(url).searchParams.get('sig'))).toEqual(extentRequests.map(() => FGB_SIGNATURE));
+            // The points are the ones of the layer: they leave the map with it.
+            await visibility('e2e_points').click();
+            await expect.poll(() => drawnCities(page, ZOOM)).toEqual([]);
         });
     });
 

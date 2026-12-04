@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { homeUrlPattern, moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -12,6 +12,7 @@ import {
     selectLayerNode,
     layerToolbarButton
 } from './helpers/map.js';
+import { findShapes } from './helpers/pixels.js';
 
 /** The zoom level select in the status bar, the cheapest observable of a viewport change. */
 function zoomSelect(page) {
@@ -400,4 +401,98 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
             await expect(scale.locator('option')).toHaveText(scales.map((value) => `1 : ${value}`));
         });
     });
+});
+
+/** Where the browser says the device is: Pisa. */
+const DEVICE_POSITION = { latitude: 43.7228, longitude: 10.4017, accuracy: 20 };
+
+/** Fill of the position marker (utils/openlayers/OlLocate.js). */
+const POSITION_MARKER = '#2a93ee';
+
+/** Position markers drawn on the map, with their centres in pixels of the map. */
+async function positionMarkers(page) {
+    return findShapes(await page.locator('.ol-viewport').screenshot(), POSITION_MARKER, { tolerance: 25, minSize: 20 });
+}
+
+/**
+ * Shows and hides the position of the device on a map.
+ *
+ * @param {{latitude: number, longitude: number}} expected where the marker is expected
+ */
+async function showMyPosition(page, data, expected) {
+    const map = await data.map({ data: mapConfig([]) });
+    const button = page.locator('#locate-btn');
+    const tooltip = page.locator('#locate-tooltip');
+    // A tooltip shows only when the pointer enters the button.
+    const expectTooltip = (text) => expect(async() => {
+        await moveAwayFromTooltips(page);
+        await button.hover();
+        await expect(tooltip).toHaveText(text, { timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+
+    await test.step('Open a MapStore and login as admin', () => login(page));
+
+    await test.step('Select a map', async() => {
+        await openMapViewer(page, map.id);
+        await expect(zoomSelect(page)).toHaveValue('5');
+        await expect(button).toHaveClass(/btn-primary/);
+        await expectTooltip('Show my position');
+        expect(await positionMarkers(page)).toHaveLength(0);
+    });
+
+    await test.step('Click on My position on Side bar toolbar', async() => {
+        await button.click();
+    });
+
+    await test.step('Check: the button is on and offers "Stop showing my position"', async() => {
+        await expect(button).toHaveClass(/btn-success/, { timeout: 15000 });
+        await expectTooltip('Stop showing my position');
+        await moveAwayFromTooltips(page);
+    });
+
+    let marker;
+    await test.step('Check: the map is at zoom 18 with one position marker, at its centre', async() => {
+        await expect(zoomSelect(page)).toHaveValue('18');
+        await expect.poll(async() => (await positionMarkers(page)).length, { timeout: 15000 }).toBe(1);
+        [marker] = await positionMarkers(page);
+        const { width, height } = await page.locator('.ol-viewport').boundingBox();
+        expect(Math.abs(marker.x - width / 2)).toBeLessThanOrEqual(2);
+        expect(Math.abs(marker.y - height / 2)).toBeLessThanOrEqual(2);
+    });
+
+    await test.step(`Check: the marker is at ${expected.latitude}°N ${expected.longitude}°E`, async() => {
+        await page.locator('button:has(.glyphicon-mouse)').click();
+        const viewport = await page.locator('.ol-viewport').boundingBox();
+        // The coordinates are written when the pointer moves.
+        let nudge = 0;
+        await expect.poll(async() => {
+            nudge = 1 - nudge;
+            await page.mouse.move(viewport.x + marker.x + nudge, viewport.y + marker.y);
+            const { lat, lon } = await pointerCoordinates(page);
+
+            return [lat.toFixed(3), lon.toFixed(3)];
+        }, { timeout: 15000 }).toEqual([expected.latitude.toFixed(3), expected.longitude.toFixed(3)]);
+    });
+
+    await test.step('Click on My position on Side bar toolbar again', async() => {
+        await button.click();
+    });
+
+    await test.step('Check: the button is off and no position marker is on the map', async() => {
+        await expect(button).toHaveClass(/btn-primary/);
+        await expectTooltip('Show my position');
+        await moveAwayFromTooltips(page);
+        await expect.poll(async() => (await positionMarkers(page)).length).toBe(0);
+        await expect(zoomSelect(page)).toHaveValue('18');
+    });
+}
+
+test.describe('My position', () => {
+    test.use({ geolocation: DEVICE_POSITION, permissions: ['geolocation'] });
+
+    test('Show my position marks where the device is and hides it again', fromScenario('Maps/Options/Position — Show my position'), ({ page, data }) =>
+        showMyPosition(page, data, DEVICE_POSITION));
+
+    test.fail('Counter-check: Show my position marks Rome while the device is in Pisa', COUNTER_CHECK, ({ page, data }) =>
+        showMyPosition(page, data, { latitude: 41.9028, longitude: 12.4964 }));
 });

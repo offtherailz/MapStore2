@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login, logout } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
-import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, mapConfig, openMapViewer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
+import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, mapConfig, openMapViewer, selectLayerNode, layerToolbarButton, scaleDenominator } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { servedPluginCfg } from './helpers/localConfig.js';
 import { findShapes } from './helpers/pixels.js';
@@ -117,11 +117,6 @@ function selectedRecords(catalog) {
     return catalog.locator('.ms-catalog-card:has(.ms-resource-card._active)');
 }
 
-/** Scale shown by the footer of the viewer. */
-function footerScale(page) {
-    return page.locator('#mapstore-scalebox select option:checked');
-}
-
 function nextGetMap(page) {
     return page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME)));
 }
@@ -150,12 +145,12 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         });
 
         await test.step(`Click on + of a card: the layer is added${zoomToLayer ? ' and the map zooms to it' : ', the view stays'}`, async() => {
-            await expect(footerScale(page)).toHaveText('1 : 18489335');
+            await expect.poll(() => scaleDenominator(page)).toBe(18489335);
             await record(FIXTURE_LAYER_NAME).locator('button:has(.glyphicon-plus)').click();
             await expect(tocLayers.filter({ hasText: FIXTURE_LAYER_TITLE })).toBeVisible({ timeout: 15000 });
             await expect(tocLayers).toHaveCount(1);
             // Zoom level 7 frames the extent of the fixture cities.
-            await expect(footerScale(page)).toHaveText(zoomToLayer ? '1 : 4622334' : '1 : 18489335');
+            await expect.poll(() => scaleDenominator(page)).toBe(zoomToLayer ? 4622334 : 18489335);
         });
 
         await test.step('Search a layer name: only that layer is listed', async() => {
@@ -271,7 +266,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await record.locator('button:has(.glyphicon-plus)').first().click();
         await expect(page.locator('.ms-node-layer').filter({ hasText: 'e2e_points' })).toBeVisible({ timeout: 15000 });
         // The map zooms to the extent of the file, the one of the fixture cities.
-        await expect(footerScale(page)).toHaveText('1 : 4622334');
+        await expect.poll(() => scaleDenominator(page)).toBe(4622334);
         await catalog.locator('button:has(.glyphicon-1-close)').first().click();
 
         // The file holds five points: only two are drawn.

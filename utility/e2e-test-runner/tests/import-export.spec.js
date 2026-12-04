@@ -1,7 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { getServiceUrl, hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
-import { FIXTURE_FEATURES, openMapViewer, openLayersDrawer } from './helpers/map.js';
+import { FIXTURE_FEATURES, openMapViewer, openLayersDrawer, importFile } from './helpers/map.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
 import { annotationLayer } from './helpers/content.js';
 import { trianglePixels } from './helpers/annotations.js';
@@ -60,13 +60,6 @@ async function exportMap(page, format) {
     await panel.getByRole('button', { name: 'Export' }).click();
 
     return readDownload(await download);
-}
-
-/** Imports a file through the import panel, accepting the replacement of the map. */
-async function importFile(page, file) {
-    await page.locator('button:has(.glyphicon-upload)').first().click();
-    await expect(page.getByText('Drop your map context or vector files here')).toBeVisible();
-    await page.locator('input[type="file"]').setInputFiles(file);
 }
 
 async function tocLayer(page, title) {

@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, COUNTER_CHECK } from './fixtures.js';
 import { config, hasFeature } from './config.js';
 import { login, logout, ensureSignedIn } from './helpers/auth.js';
 import { supports } from './adapter.js';
@@ -80,6 +80,62 @@ const OMNIBAR = [NAVBAR, { name: 'OmniBar' }];
 
 const SAVE = '.ms-brand-navbar button:has(.glyphicon-floppy-disk)';
 const SAVE_AS = '.ms-brand-navbar button:has(.glyphicon-floppy-open)';
+
+/** Start of the description of MapStore, the content of the About window. */
+const ABOUT_CONTENT = 'MapStore is an open-source WebGIS framework to build, manage and share maps and mashups.';
+
+const shown = (flag) => flag ? 'shown' : 'not shown';
+
+/**
+ * Opens the About window in contexts whose About plugin is configured to show or hide its
+ * two sections: the version of the application and the description of MapStore.
+ *
+ * @param {{cfg: object, version: boolean, content: boolean}[]} cases configuration of the
+ * About plugin of a context and the sections its window is expected to show
+ */
+async function aboutSections(page, data, cases) {
+    const about = page.locator('#mapstore-about');
+    const version = (await (await page.request.get('version.txt')).text()).trim();
+    expect(version).not.toBe('');
+
+    for (const { cfg, version: versionShown, content: contentShown } of cases) {
+        const context = await data.context({ data: await viewerContextPayload(page, { cfg: { About: cfg } }) });
+        await data.publish(context);
+
+        await test.step(`Open a context whose About plugin has ${JSON.stringify(cfg)}`, () => openContext(page, context.name));
+
+        await test.step('Click on About', async() => {
+            await page.locator('.ms-brand-navbar button:has(.glyphicon-info-sign)').click();
+            await expect(about.locator('.about-panel-title')).toHaveText('About');
+        });
+
+        await test.step(`Check: the version is ${shown(versionShown)}`, async() => {
+            await expect(about.locator('.version-panel')).toHaveCount(versionShown ? 1 : 0);
+            if (versionShown) {
+                await expect(about.locator('.version-panel h1')).toHaveText('MapStore Version');
+                await expect(about.locator('.v_version')).toHaveText(version);
+            } else {
+                await expect(about).not.toContainText('MapStore Version');
+                await expect(about).not.toContainText(version);
+            }
+        });
+
+        await test.step(`Check: the content is ${shown(contentShown)}`, async() => {
+            await expect(about.locator('.about-content-section')).toHaveCount(contentShown ? 1 : 0);
+            if (contentShown) {
+                await expect(about.locator('.about-content-section h1')).toHaveText('MapStore');
+                await expect(about.locator('.about-content-section')).toContainText(ABOUT_CONTENT);
+            } else {
+                await expect(about).not.toContainText(ABOUT_CONTENT);
+            }
+        });
+
+        await test.step('Close the About window', async() => {
+            await about.locator('.about-panel-close').click();
+            await expect(about).toHaveCount(0);
+        });
+    }
+}
 
 test.describe('Context plugins', () => {
     test.beforeEach(async({ page }) => {
@@ -412,5 +468,21 @@ test.describe('Context plugins', () => {
             await expect(entry).toHaveCount(0, { timeout: 20000 });
             await expect.poll(sessions, { timeout: 15000 }).toEqual([]);
         });
+    });
+
+    test('The About window of a context shows the version or the content as configured', fromScenario('Maps/Options/About — About plugin show/hide version/content'), async({ page, data }) => {
+        test.skip(!supports('about'), 'No About panel here');
+        await aboutSections(page, data, [
+            { cfg: { showAboutContent: false, showVersionInfo: true }, version: true, content: false },
+            { cfg: { showAboutContent: true, showVersionInfo: false }, version: false, content: true }
+        ]);
+    });
+
+    test.fail('Counter-check: The About window of a context shows the version that its configuration hides', COUNTER_CHECK, async({ page, data }) => {
+        test.skip(!supports('about'), 'No About panel here');
+        await aboutSections(page, data, [
+            { cfg: { showAboutContent: false, showVersionInfo: true }, version: true, content: false },
+            { cfg: { showAboutContent: true, showVersionInfo: false }, version: true, content: true }
+        ]);
     });
 });

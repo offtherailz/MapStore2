@@ -65,8 +65,9 @@ test('The layers drawer lists the layer of the map', describedAs(`
 did. Each numbered step becomes a `test.step` with the same words, and each expected
 result a step named `Check: ...` that holds its assertions: who reviews the test reads
 in the report what was done and what was checked, without reading the code. Tests
-converted from the imported manual scenarios use `fromScenario('<scenario name>')`
-instead, which links them to their scenario.
+converted from the imported manual scenarios use
+`fromScenario('<Feature path> — <Scenario name>')` instead, which links them to their
+scenario.
 
 A new test comes with a counter-check: the same steps with one expectation that is wrong
 on purpose, which must fail. It shows that the test can tell a wrong result from a right
@@ -87,6 +88,15 @@ A counter-check is declared with `test.fail`, because it is expected to fail, an
 one `-g` runs both. Name the `Check: ...` steps from
 the expected values, so that the report of the counter-check says what it expected.
 Counter-checks run only with `E2E_COUNTERCHECKS=1`, when a test is written or reviewed.
+Look in the report at the step where the counter-check stopped: it must be the `Check:`
+that was made wrong, not an earlier step.
+
+Some tests need the browser to pretend something, set for a block with `test.use`:
+
+- **a phone**: a device of Playwright (`devices['Pixel 5']` without its
+  `defaultBrowserType`). MapStore chooses the mobile viewer from the user agent, a small
+  window is not enough, and the page is touched with `tap()` instead of `click()`;
+- **a position**: `test.use({ geolocation: { latitude, longitude }, permissions: ['geolocation'] })`.
 
 A panel covers part of the map: "the centre of the map" in a description means the
 centre of the part left free, unless it says otherwise.

@@ -10,6 +10,8 @@ import {
     openLayersDrawer,
     selectLayerNode,
     layerToolbarButton,
+    scaleDenominator,
+    importFile,
     FIXTURE_FEATURES,
     FIXTURE_LAYER_TITLE
 } from './helpers/map.js';
@@ -1005,9 +1007,6 @@ const CITIES_ROWS = [['Genova', '560,000'], ['Pisa', '90,000'], ['Lucca', '89,00
 /** Values of the rows of the table, in their order. */
 const listedRows = async(page) => Promise.all((await rows(page).all()).map(values));
 
-/** Denominator of the scale shown by the footer of the viewer. */
-const scaleDenominator = async(page) => Number((await page.locator('#mapstore-scalebox select option:checked').innerText()).replace(/^1\s*:\s*/, ''));
-
 /**
  * Distance in pixels of the feature selected in the table from the centre of the part of the
  * map that the table and the sidebar leave free. Infinity unless exactly one is drawn.
@@ -1038,8 +1037,7 @@ async function importedFileTable(page, data, filtered) {
     await openMapViewer(page, map.id);
 
     await test.step('Import the file with the import tool of the map and confirm the dialog with "Finish"', async() => {
-        await page.locator('button:has(.glyphicon-upload)').first().click();
-        await page.locator('input[type="file"]').setInputFiles({ name: 'cities.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(CITIES_GEOJSON) });
+        await importFile(page, { name: 'cities.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(CITIES_GEOJSON) });
         // Each vector file gets a style step before it is added.
         const styleDialog = page.locator('[role="dialog"]').filter({ hasText: 'Add local vector files' });
         await styleDialog.getByRole('button', { name: 'Finish' }).click();
