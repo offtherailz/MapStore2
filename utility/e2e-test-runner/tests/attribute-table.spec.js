@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, describedAs } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget, openDropdown } from './helpers/navigation.js';
@@ -1057,6 +1057,45 @@ describeIfFeature('vectorAttributeTable', 'Attribute table of vector layers', ()
         await expect(rows(page)).toHaveCount(2);
         expect(await values(row(page, 'Livorno'))).toEqual(['Livorno', '90,000']);
         expect(await values(row(page, 'Lucca'))).toEqual(['Lucca', '89,000']);
+    });
+
+    test('A column filter narrows the attribute table of a vector layer', describedAs(`
+        **Start**: admin logged in, a map with the vector layer "E2E vector cities" holding
+        three features: Genova (pop 560000), Pisa (pop 90000), Lucca (pop 89000).
+
+        1. Open the map and the attribute table of the layer
+        2. Type "Pi" in the filter of the column \`city\`
+        3. Clear the filter
+        4. Type "> 100000" in the filter of the column \`pop\`
+
+        **Expected**: after step 2 the table lists one row, Pisa. After step 3 it lists the
+        three rows again. After step 4 it lists one row, Genova.
+    `), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig([citiesLayer()]) });
+
+        await openMapViewer(page, map.id);
+        await openAttributeTable(page, 'E2E vector cities');
+        await expect(rows(page)).toHaveCount(3);
+
+        await test.step('Type "Pi" in the filter of the column city', async() => {
+            await quickFilter(page, 'city', 'Pi');
+            await expect(rows(page)).toHaveCount(1);
+            expect(await values(rows(page).first())).toEqual(['Pisa', '90,000']);
+        });
+
+        await test.step('Clear the filter', async() => {
+            await quickFilter(page, 'city', '');
+            await expect(rows(page)).toHaveCount(3);
+            expect(await values(row(page, 'Genova'))).toEqual(['Genova', '560,000']);
+            expect(await values(row(page, 'Pisa'))).toEqual(['Pisa', '90,000']);
+            expect(await values(row(page, 'Lucca'))).toEqual(['Lucca', '89,000']);
+        });
+
+        await test.step('Type "> 100000" in the filter of the column pop', async() => {
+            await quickFilter(page, 'pop', '> 100000');
+            await expect(rows(page)).toHaveCount(1);
+            expect(await values(rows(page).first())).toEqual(['Genova', '560,000']);
+        });
     });
 
     test.describe('Together with a layer of a service', () => {
