@@ -10,6 +10,10 @@
  *   its colours do not depend on the light of the scene;
  * - `tileset-lit.json` (`building-lit.b3dm`), with normals, for the light of the scene.
  *
+ * `tileset-points.json` (`points.pnts`) is a point cloud at the same place: 36 red points on
+ * a grid of 6 by 6, 40 m apart and 50 m above the ellipsoid, and 36 blue points 10 m above
+ * them and 8 m to the east.
+ *
  * Usage: node scripts/make-3dtiles-fixture.mjs [output folder]
  * Default output: profiles/geoserver/www/e2e_3dtiles
  */
@@ -121,6 +125,47 @@ function b3dm(lit) {
     return Buffer.concat([header, featureTable, batchTable, glb]);
 }
 
+/**
+ * Point cloud: two grids of `GRID` by `GRID` points, `SPACING` metres apart, centred on the
+ * origin. The points of the upper grid are `SHIFT` metres east of the ones of the lower grid,
+ * so that from above each one covers part of a lower point when they are drawn wide.
+ */
+const CLOUD = {
+    GRID: 6,
+    SPACING: 40,
+    SHIFT: 8,
+    LEVELS: [{ height: 50, rgb: [255, 0, 0] }, { height: 60, rgb: [0, 0, 255] }]
+};
+const CLOUD_HALF_SIDE = (CLOUD.GRID - 1) * CLOUD.SPACING / 2;
+
+/** Point cloud tile: the positions of the points in the local frame (east, north, up) and their colours. */
+function pnts() {
+    const HEADER = 28;
+    const positions = [];
+    const colours = [];
+    CLOUD.LEVELS.forEach(({ height, rgb }, level) => {
+        for (let row = 0; row < CLOUD.GRID; row++) {
+            for (let column = 0; column < CLOUD.GRID; column++) {
+                positions.push(column * CLOUD.SPACING - CLOUD_HALF_SIDE + level * CLOUD.SHIFT, row * CLOUD.SPACING - CLOUD_HALF_SIDE, height);
+                colours.push(...rgb);
+            }
+        }
+    });
+    const count = positions.length / 3;
+    const json = Buffer.from(JSON.stringify({ POINTS_LENGTH: count, POSITION: { byteOffset: 0 }, RGB: { byteOffset: count * 12 } }));
+    const featureJson = Buffer.concat([json, Buffer.alloc((8 - (HEADER + json.length) % 8) % 8, 0x20)]);
+    const featureBinary = pad(Buffer.concat([Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint8Array(colours))]), 0, 8);
+    const header = Buffer.alloc(HEADER);
+    header.write('pnts', 0);
+    header.writeUInt32LE(1, 4);
+    header.writeUInt32LE(HEADER + featureJson.length + featureBinary.length, 8);
+    header.writeUInt32LE(featureJson.length, 12);
+    header.writeUInt32LE(featureBinary.length, 16);
+    header.writeUInt32LE(0, 20);
+    header.writeUInt32LE(0, 24);
+    return Buffer.concat([header, featureJson, featureBinary]);
+}
+
 /** Matrix placing a local east-north-up frame on the WGS84 ellipsoid, column by column. */
 function eastNorthUp(longitude, latitude) {
     const lambda = longitude * Math.PI / 180;
@@ -160,3 +205,16 @@ for (const [name, content, lit] of [['tileset.json', 'building.b3dm', false], ['
     writeFileSync(path.join(output, name), JSON.stringify(tileset(content), null, 2) + '\n');
     writeFileSync(path.join(output, content), b3dm(lit));
 }
+writeFileSync(path.join(output, 'tileset-points.json'), JSON.stringify({
+    asset: { version: '1.0' },
+    geometricError: 200,
+    root: {
+        transform: eastNorthUp(LONGITUDE, LATITUDE),
+        boundingVolume: { box: [CLOUD.SHIFT / 2, 0, 55, CLOUD_HALF_SIDE + CLOUD.SHIFT / 2, 0, 0, 0, CLOUD_HALF_SIDE, 0, 0, 0, 5] },
+        // Under attenuation Cesium draws each point as wide as the error of its tile: the distance between the points.
+        geometricError: CLOUD.SPACING,
+        refine: 'ADD',
+        content: { uri: 'points.pnts' }
+    }
+}, null, 2) + '\n');
+writeFileSync(path.join(output, 'points.pnts'), pnts());

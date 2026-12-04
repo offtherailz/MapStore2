@@ -1,10 +1,11 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
-import { hasFeature } from './config.js';
+import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK } from './fixtures.js';
+import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
-import { openAppTarget } from './helpers/navigation.js';
+import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { saveFromViewer } from './helpers/details.js';
+import { switchLanguage } from './helpers/language.js';
 import { mapPixels } from './helpers/pixels.js';
 import { authorizeGeoServerRest, addLayerStyle, setDefaultStyle, layerStyles, styleBody, resetStyles } from './api/geoserver.js';
 
@@ -107,6 +108,147 @@ async function saveStyle(page) {
         && r.request().method() === 'PUT' && r.ok());
     await toolbarButton(page, 'ok').click();
     await saved;
+}
+
+/**
+ * Style drawn by the language the application sends: red squares in German, blue ones in
+ * any other language or with no language. The title of its rules is translated too.
+ */
+function localizedSld() {
+    const rule = (comparison, fill) => `<Rule><Title>Cities<Localized lang="de">Staedte</Localized></Title>
+    <ogc:Filter><ogc:${comparison}><ogc:Function name="env"><ogc:Literal>mapstore_language</ogc:Literal><ogc:Literal>none</ogc:Literal></ogc:Function><ogc:Literal>de</ogc:Literal></ogc:${comparison}></ogc:Filter>
+    <PointSymbolizer><Graphic><Mark><WellKnownName>square</WellKnownName><Fill><CssParameter name="fill">${fill}</CssParameter></Fill></Mark><Size>14</Size></Graphic></PointSymbolizer>
+  </Rule>`;
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<StyledLayerDescriptor version="1.0.0" xmlns="http://www.opengis.net/sld" xmlns:ogc="http://www.opengis.net/ogc">
+  <NamedLayer><Name>${LAYER}</Name><UserStyle><Title>E2E localized</Title><FeatureTypeStyle>
+  ${rule('PropertyIsEqualTo', RED)}
+  ${rule('PropertyIsNotEqualTo', BLUE)}
+  </FeatureTypeStyle></UserStyle></NamedLayer>
+</StyledLayerDescriptor>`;
+}
+
+const GERMAN = { code: 'de-DE', label: 'Deutsch' };
+
+/** Title GeoServer gives to the cities layers: the name of their table. */
+const LAYER_TITLE = 'e2e_points';
+
+/**
+ * Adds a WMS service with the localized styles enabled, a layer of it, and switches the
+ * application to German. The default style of the layer is `localizedSld()`.
+ *
+ * @param {object} expected colours of the cities on the map: `english` with the application
+ * in English, `german` in German, `disabled` in German with the option of the layer off
+ */
+async function localizedStyles(page, data, expected) {
+    await addLayerStyle(LAYER, 'e2e_localized', localizedSld());
+    await setDefaultStyle(LAYER, 'e2e_localized');
+    const map = await data.map({ data: mapConfig([]) });
+    const catalog = page.locator('.ms-catalog-panel');
+    const node = page.locator('.ms-node-layer').filter({ hasText: LAYER_TITLE });
+    const layerOption = page.locator('input[data-qa="display-lacalized-layer-styles-option"]');
+    /** Language sent with the next request of the map for the layer, or `undefined` when none is sent. */
+    const nextMapLanguage = () => page.waitForRequest((request) => /request=GetMap/i.test(request.url()) && request.url().includes(`LAYERS=${LAYER}`))
+        .then((request) => new URL(request.url()).searchParams.get('ENV') ?? undefined);
+    const openDisplaySettings = async() => {
+        await selectLayerNode(page, LAYER_TITLE);
+        await layerToolbarButton(page, 'wrench').click();
+        await page.locator('a:has(.glyphicon-eye-open)').filter({ visible: true }).first().click();
+    };
+
+    await test.step('Open new map', () => openMapViewer(page, map.id));
+
+    await test.step('Click on Catalog', async() => {
+        await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
+        await moveAwayFromTooltips(page);
+        await page.locator('button.toc-toolbar-button:has(.glyphicon-add-layer)').click();
+        await expect(catalog).toBeVisible({ timeout: 15000 });
+    });
+
+    await test.step('Click on add services, add the URL of the WMS of GeoServer and a title', async() => {
+        await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();
+        await catalog.locator('select').first().selectOption({ label: 'WMS' });
+        await catalog.getByRole('textbox').nth(0).fill('E2E localized WMS');
+        await catalog.getByRole('textbox').nth(1).fill(`${getServiceUrl('geoserver')}/e2e/wms`);
+    });
+
+    await test.step('Click on Advanced settings', async() => {
+        await catalog.getByText('Advanced settings').locator('xpath=ancestor::*[.//button][1]').locator('button').first().click();
+    });
+
+    await test.step('Check: Enable localized styles is present, off', async() => {
+        await expect(catalog.getByRole('checkbox', { name: /Enable localized styles/ })).not.toBeChecked();
+    });
+
+    await test.step('Enable it and click on Save', async() => {
+        await catalog.getByRole('checkbox', { name: /Enable localized styles/ }).check();
+        await catalog.getByRole('button', { name: 'Save' }).click();
+        await expect(catalog.locator('.Select-value-label').first()).toHaveText('E2E localized WMS');
+    });
+
+    await test.step(`Add the ${LAYER} layer`, async() => {
+        await catalog.getByRole('textbox', { name: 'Search' }).fill(LAYER);
+        await page.keyboard.press('Enter');
+        await expect(catalog.locator('.ms-catalog-card')).toHaveCount(1);
+        const language = nextMapLanguage();
+        await catalog.locator('.ms-catalog-card button:has(.glyphicon-plus)').click();
+        await expect(node).toBeVisible({ timeout: 15000 });
+        expect(await language).toBe('mapstore_language:en');
+        await catalog.locator('button:has(.glyphicon-1-close)').first().click();
+    });
+
+    await test.step(`Check: in English the cities are drawn in ${expected.english}`, async() => {
+        await expect.poll(() => mapPixels(page, expected.english), { timeout: 20000 }).toBeGreaterThan(50);
+    });
+
+    await test.step('Click on TOC, on the layer, on Settings and on Display', openDisplaySettings);
+
+    await test.step('Check: Enable localized style is present and enabled', async() => {
+        await expect(page.getByRole('checkbox', { name: /Enable localized style/ })).toBeChecked();
+        await expect(layerOption).toBeChecked();
+        await page.locator('.ms-side-panel .ms-close').first().click();
+        await expect(layerOption).toHaveCount(0);
+    });
+
+    await test.step('Change language to German', async() => {
+        const language = nextMapLanguage();
+        await switchLanguage(page, GERMAN);
+        expect(await language).toBe('mapstore_language:de');
+    });
+
+    await test.step(`Check: in German the cities are drawn in ${expected.german}`, async() => {
+        await expect.poll(() => mapPixels(page, expected.german), { timeout: 20000 }).toBeGreaterThan(50);
+        await expect.poll(() => mapPixels(page, expected.english)).toBeLessThan(10);
+    });
+
+    await test.step('Check: the legend of the layer is asked in German, where its rules are titled "Staedte"', async() => {
+        await node.locator('button.ms-node-expand').click();
+        const legend = node.locator('img[src*="GetLegendGraphic"]');
+        await expect(legend).toBeVisible({ timeout: 20000 });
+        const url = new URL(await legend.getAttribute('src'), page.url());
+        expect(url.searchParams.get('LANGUAGE')).toBe('de');
+        // The image holds the titles as pixels: the same legend is read as JSON.
+        url.searchParams.set('format', 'application/json');
+        const { Legend: [{ rules }] } = await (await page.request.get(url.href)).json();
+        expect(rules.map(({ title }) => title)).toEqual(['Staedte', 'Staedte']);
+        // The legend shows a symbol of each colour over the map: it is closed again.
+        await node.locator('button.ms-node-expand').click();
+        await expect(legend).toBeHidden();
+    });
+
+    await test.step('Disable Enable localized style in the Display tab of the layer', async() => {
+        await openDisplaySettings();
+        const language = nextMapLanguage();
+        await layerOption.uncheck();
+        expect(await language).toBeUndefined();
+        await page.locator('.ms-side-panel .ms-close').first().click();
+    });
+
+    await test.step(`Check: in German, with the option off, the cities are drawn in ${expected.disabled}`, async() => {
+        await expect.poll(() => mapPixels(page, expected.disabled), { timeout: 20000 }).toBeGreaterThan(50);
+        await expect.poll(() => mapPixels(page, expected.german)).toBeLessThan(10);
+    });
 }
 
 describeIfFeature('geoserverIntegration', 'Layer style', () => {
@@ -282,6 +424,12 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         await expect.poll(() => mapPixels(page, '#7f0000', 20), { timeout: 20000 }).toBeGreaterThan(50);
         expect((await styleBody('e2e_style_thematic')).match(/<(\w+:)?Rule>/g)).toHaveLength(5);
     });
+
+    test('Localized styles enabled on a catalog service follow the language of the application', fromScenario('Maps/TOC — Enable/Disable localized layer styles through Catalog tool and Layer Settings'), ({ page, data }) =>
+        localizedStyles(page, data, { english: BLUE, german: RED, disabled: BLUE }));
+
+    test.fail('Counter-check: Localized styles draw the cities in green in German', COUNTER_CHECK, ({ page, data }) =>
+        localizedStyles(page, data, { english: BLUE, german: '#00ff00', disabled: BLUE }));
 });
 
 test.describe('Vector layer style', () => {

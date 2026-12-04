@@ -331,9 +331,11 @@ folder at that path declares the `sampleFiles` feature.
 | `e2e_points.fgb` | FlatGeobuf with the cities of the fixture layer |
 | `e2e_cog.tif` | COG of 256x256 pixels in EPSG:3857 over Tuscany. Band 1 grows with the column from 0 to 255, band 2 with the row, band 3 is a chessboard of 30 and 230 |
 | `e2e_3dtiles/tileset.json` | 3D Tiles with two boxes near Pisa: "E2E building" (100 m) and "E2E shed" (10 m). `tileset-lit.json` holds the same boxes with normals |
+| `e2e_3dtiles/tileset-points.json` | Point cloud of 72 points near Pisa: a grid of 36 red points 40 m apart and 36 blue points 10 m above them |
+| `e2e_model.ifc` | IFC model of a flat square of 1 km, georeferenced in EPSG:5834 |
 | `e2e_image.png`, `e2e_video.mp4` | Media of the stories, also published in GeoServer by `seed-geoserver.sh` |
 
-`scripts/make-3dtiles-fixture.mjs` writes the 3D Tiles again.
+`scripts/make-3dtiles-fixture.mjs` writes the 3D Tiles and the point cloud again.
 
 ## Repository structure
 

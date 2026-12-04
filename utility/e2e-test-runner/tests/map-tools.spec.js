@@ -72,18 +72,289 @@ async function crsDropdownEntries(page) {
 
 /**
  * Coordinates under the pointer, from the mouse position of the footer (turned on), shown
- * in degrees, minutes and seconds.
+ * in degrees, minutes and seconds. South and west are written with a leading "- ".
  */
 async function pointerCoordinates(page) {
     const text = await page.locator('.ms-flex-box').filter({ has: page.locator('button:has(.glyphicon-mouse)') }).last().innerText();
     const degrees = (label) => {
-        const [, d, m, sec] = text.match(new RegExp(`${label}:\\s*(-?\\d+)° (\\d+)' ([\\d.]+)''`)) ?? [];
+        const [, sign, d, m, sec] = text.match(new RegExp(`${label}:\\s*(- ?)?(\\d+)° (\\d+)' ([\\d.]+)''`)) ?? [];
         expect(d, `${label} in "${text}"`).toBeDefined();
 
-        return Number(d) + Number(m) / 60 + Number(sec) / 3600;
+        return (sign ? -1 : 1) * (Number(d) + Number(m) / 60 + Number(sec) / 3600);
     };
 
     return { lat: degrees('Lat'), lon: degrees('Lng') };
+}
+
+/**
+ * Coordinates the footer shows with the pointer at an offset in pixels from the centre of
+ * the map, as texts with `digits` decimals: `[lat, lng]`. They are written when the pointer
+ * moves, so it is moved again until they match.
+ */
+function expectPointerCoordinates(page, [dx, dy], expected, digits = 1) {
+    let nudge = 0;
+
+    return expect.poll(async() => {
+        const viewport = await page.locator('.ol-viewport').boundingBox();
+        nudge = 1 - nudge;
+        await page.mouse.move(viewport.x + viewport.width / 2 + dx, viewport.y + viewport.height / 2 + dy + nudge);
+        await page.mouse.move(viewport.x + viewport.width / 2 + dx, viewport.y + viewport.height / 2 + dy);
+        const { lat, lon } = await pointerCoordinates(page);
+
+        return [lat.toFixed(digits), lon.toFixed(digits)];
+    }, { timeout: 15000 }).toEqual(expected);
+}
+
+/** A WMS background, which can be drawn in any projection: the map projection can then be changed. */
+function wmsBackground() {
+    return fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined });
+}
+
+/** ETRS89 as a custom geographic CRS, with its axes declared as north, east, up. */
+const ETRS89 = {
+    code: 'EPSG:4258',
+    def: '+proj=longlat +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +no_defs +type=crs +axis=neu',
+    extent: [-180, -90, 180, 90],
+    worldExtent: [-180, -90, 180, 90]
+};
+
+/**
+ * Reads the coordinates of the pointer in a custom geographic CRS, on a map in Web Mercator
+ * and then on the map in that CRS.
+ *
+ * @param {object} expected `[lat, lng]` texts with one decimal: at the `centre` of the saved
+ * map (42.26°N 11.23°E), `moved` 200 px right and 100 px up of it at zoom 5, and `inCustomCrs`
+ * 20 px right and 10 px up of it on the map in the custom CRS
+ */
+async function mouseCoordinatesInCustomCrs(page, data, expected) {
+    const map = await data.map({ data: mapConfig([wmsBackground(), fixtureLayer()]) });
+    const mouseCrs = page.locator('#mapstore-crsselector');
+
+    await test.step('Add the projection definition and the MousePosition and CRSSelector configurations in localConfig', async() => {
+        await routeLocalConfig(page, (localConfig) => ({
+            ...withPluginCfg(withPluginCfg(localConfig, 'MousePosition', {
+                editCRS: true,
+                showLabels: true,
+                showToggle: true,
+                filterAllowedCRS: ['EPSG:4258'],
+                additionalCRS: { 'EPSG:3857': { label: 'WEB MERCATOR' }, 'EPSG:4326': { label: 'WGS84' }, 'EPSG:4258': { label: 'ETRS89' } }
+            }), 'CRSSelector', {
+                availableProjections: [
+                    { value: 'EPSG:4326', label: 'WGS84' },
+                    { value: 'EPSG:3857', label: 'WEB MERCATOR' },
+                    { value: 'EPSG:4258', label: 'Custom Geographic CRS' }
+                ],
+                allowedRoles: ['ADMIN', 'USER']
+            }),
+            projectionDefs: [...localConfig.projectionDefs ?? [], ETRS89]
+        }));
+        await page.goto('about:blank');
+    });
+
+    await test.step('Open a map', () => openMapViewer(page, map.id));
+
+    await test.step('Click on Show coordinates', async() => {
+        await page.locator('button:has(.glyphicon-mouse)').click();
+    });
+
+    await test.step('Check: the CRS list of the coordinates offers ETRS89, WEB MERCATOR and WGS84', async() => {
+        await expect(mouseCrs.locator('option')).toHaveText(['ETRS89', 'WEB MERCATOR', 'WGS84']);
+    });
+
+    await test.step('Select ETRS89 in the CRS list of the coordinates and move the mouse over the map', async() => {
+        await mouseCrs.selectOption({ label: 'ETRS89' });
+        await expect(mouseCrs).toHaveValue('EPSG:4258');
+    });
+
+    await test.step(`Check: the centre of the map is at Lat ${expected.centre[0]}, Lng ${expected.centre[1]}`, () =>
+        expectPointerCoordinates(page, [0, 0], expected.centre));
+
+    await test.step(`Check: 200 px right and 100 px up of the centre is Lat ${expected.moved[0]}, Lng ${expected.moved[1]}`, () =>
+        expectPointerCoordinates(page, [200, -100], expected.moved));
+
+    await test.step('From the CRS selector click on Custom Geographic CRS', async() => {
+        expect((await crsDropdownEntries(page)).texts).toEqual(['EPSG:4326 (WGS84)', 'EPSG:3857 (WEB MERCATOR)', 'EPSG:4258 (Custom Geographic CRS)']);
+        // The fixture layer is requested again in the custom CRS.
+        const reprojected = page.waitForResponse((response) => /\/wms\?/i.test(response.url())
+            && /[CS]RS=EPSG(%3A|:)4258/i.test(response.url()));
+        await page.locator('.ms-crs-select-button').click();
+        await page.locator('.ms-crs-dropdown .dropdown-menu').getByText('EPSG:4258 (Custom Geographic CRS)', { exact: true }).click();
+        await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:4258');
+        expect((await reprojected).ok()).toBe(true);
+    });
+
+    await test.step(`Check: the centre of the map in the custom CRS is still at Lat ${expected.centre[0]}, Lng ${expected.centre[1]}`, () =>
+        expectPointerCoordinates(page, [0, 0], expected.centre));
+
+    // The map in EPSG:4258 opens at its first resolution, 360° in 512 px.
+    await test.step(`Check: 20 px right and 10 px up of the centre is Lat ${expected.inCustomCrs[0]}, Lng ${expected.inCustomCrs[1]}`, () =>
+        expectPointerCoordinates(page, [20, -10], expected.inCustomCrs));
+}
+
+/** Address the CRS selector is given as its GeoServer, answered by `stubGeoServerCrs`. */
+const CRS_ENDPOINT = 'http://e2e-crs.invalid/geoserver';
+
+/**
+ * EPSG:2737 as the REST interface of GeoServer describes a CRS (`/rest/crs/{id}.json`).
+ * The extent is not the one of the EPSG registry: its centre, 600000 8000000, is at
+ * 18.09°S 39.95°E, one degree east of the central meridian of the projection.
+ */
+const TETE_UTM_37S = {
+    id: 'EPSG:2737',
+    name: 'Tete / UTM zone 37S',
+    definition: 'PROJCS["Tete / UTM zone 37S",GEOGCS["Tete",DATUM["Tete",SPHEROID["Clarke 1866",6378206.4,294.9786982138982]],'
+        + 'PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],'
+        + 'PARAMETER["central_meridian",39],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],'
+        + 'PARAMETER["false_northing",10000000],UNIT["metre",1],AXIS["Easting",EAST],AXIS["Northing",NORTH]]',
+    bbox: { minX: 200000, minY: 7000000, maxX: 1000000, maxY: 9000000 },
+    bboxWGS84: { minX: 36.1, minY: -27.1, maxX: 43.7, maxY: -9 }
+};
+
+/** Identifiers of the CRS list of the stubbed GeoServer. */
+const GEOSERVER_CRS = ['EPSG:2736', 'EPSG:2737', 'EPSG:3003', 'EPSG:32737'];
+
+/**
+ * Answers the requests to the REST interface of the GeoServer at `CRS_ENDPOINT` as a
+ * GeoServer that lists `GEOSERVER_CRS` does: `/rest/crs?query=` with the identifiers that
+ * contain the text, `/rest/crs/EPSG:2737.json` with its definition. The GeoServer of the
+ * stack is older than this interface.
+ *
+ * @returns {string[]} the addresses requested, filled while the page runs
+ */
+async function stubGeoServerCrs(page) {
+    const requested = [];
+    await page.route(`${CRS_ENDPOINT}/rest/crs**`, async(route) => {
+        const url = new URL(route.request().url());
+        requested.push(`${url.pathname}${url.search}`);
+        const headers = { 'Access-Control-Allow-Origin': '*' };
+        if (url.pathname.endsWith('/rest/crs')) {
+            const found = GEOSERVER_CRS.filter((id) => id.includes(url.searchParams.get('query') ?? ''));
+            const offset = Number(url.searchParams.get('offset') ?? 0);
+            const crs = found.slice(offset, offset + Number(url.searchParams.get('limit') ?? found.length))
+                .map((id) => ({ id, href: `${CRS_ENDPOINT}/rest/crs/${id}.json` }));
+
+            return route.fulfill({ headers, json: { crs, page: { offset, limit: crs.length, returned: crs.length, total: found.length } } });
+        }
+        if (url.pathname.endsWith(`/rest/crs/${TETE_UTM_37S.id}.json`)) {
+            return route.fulfill({ headers, json: TETE_UTM_37S });
+        }
+
+        return route.fulfill({ headers, status: 404, body: 'Not found' });
+    });
+
+    return requested;
+}
+
+/**
+ * Adds a projection searched in GeoServer to a map, uses it and deletes it.
+ *
+ * @param {object} expected `extentCentre`: `[lat, lng]` in whole degrees of the centre of
+ * the map after the zoom to the extent of the projection; `afterDelete`: the projections
+ * listed in the settings once the added one is deleted
+ */
+async function dynamicProjection(page, data, expected) {
+    const map = await data.map({ data: mapConfig([wmsBackground(), fixtureLayer()]) });
+    const dialog = page.locator('#crs-available-projections-dialog');
+    const rows = dialog.locator('.ms-crs-projection-item');
+    const suggestions = dialog.locator('.ms-crs-popover [role="option"]');
+    let requested;
+
+    await test.step('Update the CRSSelector config on localConfig.json with the address of a GeoServer', async() => {
+        requested = await stubGeoServerCrs(page);
+        await routeLocalConfig(page, (localConfig) => withPluginCfg(localConfig, 'CRSSelector', {
+            projectionDefsEndpoint: CRS_ENDPOINT,
+            allowedRoles: ['ADMIN'],
+            availableProjections: [
+                { value: 'EPSG:4326', label: 'EPSG:4326' },
+                { value: 'EPSG:3857', label: 'EPSG:3857' }
+            ]
+        }));
+        await page.goto('about:blank');
+    });
+
+    await test.step('Open a map', async() => {
+        await openMapViewer(page, map.id);
+        await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:3857');
+    });
+
+    await test.step('From the Footer, click on Settings', async() => {
+        await page.locator('.ms-crs-settings-button').click();
+        await expect(dialog.getByPlaceholder('Filter configured or search GeoServer...')).toBeVisible();
+        await expect(rows).toHaveText([/EPSG:4326/, /EPSG:3857/]);
+    });
+
+    await test.step('Enter a projection number like 2737', async() => {
+        await dialog.getByPlaceholder('Filter configured or search GeoServer...').fill('2737');
+    });
+
+    await test.step('Check: a dropdown menu reports the 2 projections of GeoServer that match, EPSG:2737 and EPSG:32737', async() => {
+        await expect(suggestions).toHaveText(['EPSG:2737', 'EPSG:32737']);
+        await expect(dialog.locator('.ms-crs-popover-header')).toHaveText('From GeoServer (2 of 2)');
+        expect(requested).toEqual(['/geoserver/rest/crs?query=2737&offset=0&limit=20']);
+        await expect(dialog.locator('.ms-crs-projections-empty')).toHaveText('No projection in the configured list matches the filter');
+    });
+
+    await test.step('Click on it', async() => {
+        await suggestions.filter({ hasText: /^EPSG:2737$/ }).click();
+    });
+
+    await test.step('Check: EPSG:2737 is now in the list, selected, and marked as added in the dropdown menu', async() => {
+        await expect(rows).toHaveText([/^EPSG:2737\s*EPSG:2737$/]);
+        await expect(rows).toHaveClass(/\bactive\b/);
+        await expect(rows.locator('.glyphicon-trash')).toHaveCount(1);
+        await expect(suggestions.filter({ hasText: /^EPSG:2737$/ }).locator('.glyphicon-ok')).toHaveCount(1);
+        await expect(suggestions.filter({ hasText: 'EPSG:32737' }).locator('.glyphicon-plus')).toHaveCount(1);
+        expect(requested).toEqual(['/geoserver/rest/crs?query=2737&offset=0&limit=20', '/geoserver/rest/crs/EPSG:2737.json']);
+    });
+
+    await test.step('Click on X', async() => {
+        await page.locator('.settings-panel-close').click();
+        await expect(dialog).toBeHidden();
+    });
+
+    await test.step('From the Footer, click on the projection. Check: the popup reports EPSG:4326, EPSG:3857 and the new EPSG:2737', async() => {
+        expect(await crsDropdownEntries(page)).toEqual({ texts: ['EPSG:4326', 'EPSG:3857', 'EPSG:2737'], starred: ['EPSG:3857'] });
+    });
+
+    await test.step('Click on it', async() => {
+        // The fixture layer is requested again in the new projection.
+        const reprojected = page.waitForResponse((response) => /\/wms\?/i.test(response.url())
+            && /[CS]RS=EPSG(%3A|:)2737/i.test(response.url()));
+        await page.locator('.ms-crs-select-button').click();
+        await page.locator('.ms-crs-dropdown .dropdown-menu').getByText('EPSG:2737', { exact: true }).click();
+        await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:2737');
+        expect((await reprojected).ok()).toBe(true);
+    });
+
+    await test.step('Click on Zoom to the projection', async() => {
+        await page.locator('.ms-crs-zoom-to-extent-button').click();
+    });
+
+    await test.step(`Check: the map is centred on the extent of the projection, at Lat ${expected.extentCentre[0]}, Lng ${expected.extentCentre[1]}`, async() => {
+        await moveAwayFromTooltips(page);
+        await page.locator('button:has(.glyphicon-mouse)').click();
+        // The side bar covers 40 px of the map: the centre of the part left free is 20 px to the left.
+        await expectPointerCoordinates(page, [-20, 0], expected.extentCentre, 0);
+    });
+
+    await test.step('From the Footer, click on Settings', async() => {
+        await page.locator('.ms-crs-settings-button').click();
+        await expect(rows).toHaveText([/EPSG:4326/, /EPSG:3857/, /EPSG:2737/]);
+    });
+
+    await test.step('Click on Delete button from the newly projection', async() => {
+        await rows.filter({ hasText: 'EPSG:2737' }).locator('.glyphicon-trash').click();
+    });
+
+    await test.step(`Check: the list holds ${expected.afterDelete.join(', ')}`, async() => {
+        await expect(rows).toHaveText(expected.afterDelete.map((crs) => new RegExp(crs)));
+    });
+
+    await test.step('Check: the map is back in EPSG:4326 and the popup of the footer lists EPSG:4326 and EPSG:3857', async() => {
+        await page.locator('.settings-panel-close').click();
+        await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:4326');
+        expect(await crsDropdownEntries(page)).toEqual({ texts: ['EPSG:4326', 'EPSG:3857'], starred: ['EPSG:4326'] });
+    });
 }
 
 describeIfFeature('geoserverIntegration', 'Map tools', () => {
@@ -401,6 +672,18 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
             await expect(scale.locator('option')).toHaveText(scales.map((value) => `1 : ${value}`));
         });
     });
+
+    test('Mouse coordinates follow the pointer in a custom geographic CRS', fromScenario('Maps/Footer — Mouse Coordinates for custom CRS'), ({ page, data }) =>
+        mouseCoordinatesInCustomCrs(page, data, { centre: ['42.3', '11.2'], moved: ['45.4', '20.0'], inCustomCrs: ['49.3', '25.3'] }));
+
+    test.fail('Counter-check: Mouse coordinates in a custom geographic CRS with latitude and longitude swapped', COUNTER_CHECK, ({ page, data }) =>
+        mouseCoordinatesInCustomCrs(page, data, { centre: ['11.2', '42.3'], moved: ['45.4', '20.0'], inCustomCrs: ['49.3', '25.3'] }));
+
+    test('Dynamic projection: a projection searched in GeoServer is added to the map, used and deleted', fromScenario('Maps/Footer — Dynamic Projection Definitions'), ({ page, data }) =>
+        dynamicProjection(page, data, { extentCentre: ['-18', '40'], afterDelete: ['EPSG:4326', 'EPSG:3857'] }));
+
+    test.fail('Counter-check: Dynamic projection deleted together with EPSG:3857', COUNTER_CHECK, ({ page, data }) =>
+        dynamicProjection(page, data, { extentCentre: ['-18', '40'], afterDelete: ['EPSG:4326'] }));
 });
 
 /** Where the browser says the device is: Pisa. */

@@ -1,9 +1,10 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
 import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, fixtureLayer, fixtureTableLayer, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, scaleDenominator } from './helpers/map.js';
 import { saveFromViewer } from './helpers/details.js';
+import { routeLocalConfig } from './helpers/localConfig.js';
 import { countColor, decodePng, findShapes } from './helpers/pixels.js';
 
 // The 3D Tiles fixture of the geoserver profile (scripts/make-3dtiles-fixture.mjs): one
@@ -988,4 +989,397 @@ describeIfFeature('cesium', '3D Tiles', () => {
             expect(saved).toMatchObject({ url: TILESET_URL, title: RECORD.title, visibility: true });
         });
     });
+});
+
+/**
+ * IFC model served by the proxy of the stack (web/client/test-resources/ifcModels): a flat
+ * square of 1 km, the site, georeferenced in EPSG:5834 at 4468005 E 5334600 N and 515 m.
+ */
+const MODEL_URL = new URL('/e2e-www/e2e_model.ifc', process.env.BASE_URL ?? 'http://localhost:8081/').href;
+
+/** Address the copy of the model with no georeferencing is served at, by the test. */
+const LOCAL_MODEL_URL = new URL('e2e_model_local.ifc', MODEL_URL).href;
+
+/** Projection of the model: Gauss-Krüger zone 4 on the Bessel ellipsoid, which MapStore does not define. */
+const MODEL_CRS = {
+    code: 'EPSG:5834',
+    def: '+proj=tmerc +lat_0=0 +lon_0=12 +k=1 +x_0=4500000 +y_0=0 +ellps=bessel +units=m +no_defs',
+    extent: [4386596, 5237914, 4613610, 6104496],
+    worldExtent: [10.5, 47.27, 13.5, 55.09]
+};
+
+/** Where the georeferencing of the model puts its origin, east of Munich. */
+const MODEL_ORIGIN = { longitude: 11.56996, latitude: 48.14954, height: 515, heading: 0 };
+
+/** Centre of the map the models are added to: a model with no position is placed there, on the ground. */
+const MODEL_MAP_CENTRE = { longitude: 10.4, latitude: 43.72, height: 0, heading: 0 };
+
+/**
+ * Where the scene places each IFC model, in the order they were added: longitude, latitude
+ * and heading in degrees, height in metres, read from the matrix of the model.
+ */
+function modelPlacements(page) {
+    return page.evaluate(() => {
+        const container = document.getElementById('map');
+        const key = Object.keys(container).find((name) => /^__react(InternalInstance|Fiber)\$/.test(name));
+        let instance = container[key];
+        while (instance && !instance.stateNode?.map?.scene) {
+            instance = instance.return;
+        }
+        const { primitives } = instance.stateNode.map.scene;
+        const degrees = (radians) => radians * 180 / Math.PI;
+        const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        const placements = [];
+        for (let i = 0; i < primitives.length; i++) {
+            const collection = primitives.get(i);
+            const model = collection.length === 2 && collection.get(1).id === 'opaquePrimitive' ? collection.get(1) : undefined;
+            if (model) {
+                const matrix = Array.from(model.modelMatrix);
+                const [x, y, z] = matrix.slice(12, 15);
+                // Geodetic coordinates of the translation, on the WGS84 ellipsoid.
+                const a = 6378137;
+                const e2 = 6.69437999014e-3;
+                const p = Math.hypot(x, y);
+                const longitude = Math.atan2(y, x);
+                let latitude = Math.atan2(z, p * (1 - e2));
+                let height = 0;
+                for (let step = 0; step < 6; step++) {
+                    const n = a / Math.sqrt(1 - e2 * Math.sin(latitude) ** 2);
+                    height = p / Math.cos(latitude) - n;
+                    latitude = Math.atan2(z, p * (1 - e2 * n / (n + height)));
+                }
+                // The heading turns the x axis of the model from east towards south.
+                const east = [-Math.sin(longitude), Math.cos(longitude), 0];
+                const north = [-Math.sin(latitude) * Math.cos(longitude), -Math.sin(latitude) * Math.sin(longitude), Math.cos(latitude)];
+                const xAxis = matrix.slice(0, 3);
+                placements.push({
+                    longitude: degrees(longitude),
+                    latitude: degrees(latitude),
+                    height,
+                    heading: degrees(Math.atan2(-dot(xAxis, north), dot(xAxis, east)))
+                });
+            }
+        }
+
+        return placements;
+    });
+}
+
+/** Waits for the scene to place the model added as number `index` where expected, within a metre and a hundredth of a degree of heading. */
+async function expectModelPlacement(page, index, expected) {
+    // Adding zero turns the "-0" of a rounded small negative number into "0".
+    const rounded = ({ longitude, latitude, height, heading }) => ({
+        longitude: Number(longitude.toFixed(5)) + 0,
+        latitude: Number(latitude.toFixed(5)) + 0,
+        height: Math.round(height) + 0,
+        heading: Number(heading.toFixed(2)) + 0
+    });
+    await expect.poll(async() => {
+        const placement = (await modelPlacements(page))[index];
+
+        return placement && rounded(placement);
+    }, { timeout: 30000, message: `placement of model ${index}` }).toEqual(rounded(expected));
+}
+
+/** Pixels in a colour in the square of 100 px at the centre of the globe. */
+async function centrePixels(page, color) {
+    const [x, y] = await globeCentre(page);
+
+    return countColor(await page.screenshot({ clip: { x: x - 50, y: y - 50, width: 100, height: 100 } }), color);
+}
+
+/**
+ * Adds an IFC model with no georeferencing and a georeferenced one to a 3D map from the
+ * catalog, then identifies and moves the second.
+ *
+ * @param {object} expected `origin`: where the georeferenced model is placed when added
+ */
+async function ifcService(page, data, expected) {
+    const map = await data.map({ data: {
+        version: 2,
+        map: {
+            projection: 'EPSG:900913',
+            center: { x: MODEL_MAP_CENTRE.longitude, y: MODEL_MAP_CENTRE.latitude, crs: 'EPSG:4326' },
+            zoom: 14,
+            layers: [background(), greenLayer()]
+        }
+    } });
+    const catalog = page.locator('.ms-catalog-panel');
+    const records = catalog.locator('.ms-catalog-card');
+    const warning = page.getByText(/The model is placed on the center of the current view/);
+    const identify = page.locator('#identify-container');
+    const settings = page.locator('.ms-side-panel').filter({ has: page.locator('input[name="modelCenterLng"]') });
+    const moved = { longitude: MODEL_ORIGIN.longitude + 0.05, latitude: MODEL_ORIGIN.latitude - 0.02, height: 800, heading: 30 };
+    /** Adds the model at `url` as an IFC Model service titled `title`, and its only record to the map. */
+    const addModel = async(title, url) => {
+        await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();
+        await catalog.locator('select').first().selectOption({ label: 'IFC Model' });
+        await catalog.getByRole('textbox').nth(0).fill(title);
+        await catalog.getByRole('textbox').nth(1).fill(url);
+        await catalog.getByRole('button', { name: 'Save' }).click();
+        await expect(records).toHaveCount(1, { timeout: 30000 });
+        await expect(records).toContainText(title);
+        await expect(records).toContainText('v. IFC4');
+        await records.locator('button:has(.glyphicon-plus)').first().click();
+        await expect(page.locator('.ms-node-layer').filter({ hasText: title })).toBeVisible({ timeout: 15000 });
+    };
+    /** Types a value in a field of the position of the model. */
+    const setField = (name, value) => settings.locator(`input[name="${name}"]`).fill(String(value));
+
+    await test.step('Open the map in 3D, with the projection of the model defined in localConfig', async() => {
+        await routeLocalConfig(page, (localConfig) => ({ ...localConfig, projectionDefs: [...localConfig.projectionDefs ?? [], MODEL_CRS] }));
+        // The copy with no georeferencing is the model without its projected CRS and map conversion.
+        await page.route(LOCAL_MODEL_URL, async(route) => {
+            const model = await (await route.fetch({ url: MODEL_URL })).text();
+            await route.fulfill({ contentType: 'application/octet-stream', body: model.replace(/^#\d+ = IFC(PROJECTEDCRS|MAPCONVERSION)\(.*$/gm, '') });
+        });
+        await page.goto('about:blank');
+        await openMapViewer(page, map.id);
+        await enter3D(page);
+    });
+
+    await test.step('Click on Catalog', async() => {
+        await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
+        await moveAwayFromTooltips(page);
+        await page.locator('button.toc-toolbar-button:has(.glyphicon-add-layer)').click();
+        await expect(catalog).toBeVisible({ timeout: 15000 });
+    });
+
+    await test.step('Select the service of the model that is not georeferenced and add the layer', () =>
+        addModel('E2E local model', LOCAL_MODEL_URL));
+
+    await test.step('Check: a popup says that the model is at the centre of the view because it has no CRS, and the model is there', async() => {
+        await expect(warning).toHaveText('The model is placed on the center of the current view because: the model has no defined CRS projection.');
+        await expectModelPlacement(page, 0, MODEL_MAP_CENTRE);
+        await page.locator('.notification-dismiss').last().click();
+        await expect(warning).toHaveCount(0);
+    });
+
+    await test.step('Select the service of the georeferenced model and add the layer', () =>
+        addModel('E2E georeferenced model', MODEL_URL));
+
+    await test.step(`Check: the layer is visible on TOC, with no warning, and the model is at ${expected.origin.longitude}°E ${expected.origin.latitude}°N, ${expected.origin.height} m`, async() => {
+        await expect(page.locator('.ms-node-layer')).toHaveText(['E2E georeferenced model', 'E2E local model', /^E2E overlay/]);
+        await expectModelPlacement(page, 1, expected.origin);
+        await expect(warning).toHaveCount(0);
+        await catalog.locator('button:has(.glyphicon-1-close)').first().click();
+    });
+
+    await test.step('Zoom on it. Check: the camera is over the model, which covers the centre of the globe', async() => {
+        await selectLayerNode(page, 'E2E georeferenced model');
+        await layerToolbarButton(page, 'zoom-to').click();
+        await expect.poll(async() => (await sceneState(page)).camera.latitude.toFixed(3), { timeout: 20000 }).toBe(MODEL_ORIGIN.latitude.toFixed(3));
+        expect((await sceneState(page)).camera.longitude).toBeCloseTo(MODEL_ORIGIN.longitude, 2);
+        // The model is white, the ground around it green.
+        await expect.poll(() => centrePixels(page, WHITE), { timeout: 30000 }).toBe(10000);
+    });
+
+    await test.step('Click on it. Check: the GFI panel opens with the attributes of the site of the model', async() => {
+        await page.mouse.click(...await globeCentre(page));
+        await expect(identify).toHaveClass(/identify-active/, { timeout: 20000 });
+        await expect(identify).toContainText('E2E georeferenced model');
+        await expect(identify).toContainText(/GlobalId\s*27H\$neCQf1NwtmczxBInPR/);
+        await expect(identify).toContainText(/CompositionType\s*ELEMENT/);
+        await identify.locator('button:has(.glyphicon-1-close)').first().click();
+    });
+
+    await test.step('Click on Layer Settings and on Display', async() => {
+        await layerToolbarButton(page, 'wrench').click();
+        await page.locator('a:has(.glyphicon-eye-open)').filter({ visible: true }).first().click();
+    });
+
+    await test.step('Check: the Visibility limits can be changed, and the position of the model is the one it was added with', async() => {
+        await expect(settings.getByText('Visibility limits')).toBeVisible();
+        await expect(settings.getByText('Max value (excluded)')).toBeVisible();
+        await expect(settings.getByText('Min value (included)')).toBeVisible();
+        expect(Number(await settings.locator('input[name="modelCenterLng"]').inputValue())).toBeCloseTo(MODEL_ORIGIN.longitude, 5);
+        expect(Number(await settings.locator('input[name="modelCenterLat"]').inputValue())).toBeCloseTo(MODEL_ORIGIN.latitude, 5);
+        await expect(settings.locator('input[name="height"]')).toHaveValue('515');
+        await expect(settings.locator('input[name="heading"]')).toHaveValue('0');
+    });
+
+    await test.step(`Change the Center to ${moved.longitude}, ${moved.latitude}`, async() => {
+        await setField('modelCenterLng', moved.longitude);
+        await setField('modelCenterLat', moved.latitude);
+    });
+
+    await test.step('Check: the model is at the new centre, and the ground is seen where it was', async() => {
+        await expectModelPlacement(page, 1, { ...MODEL_ORIGIN, longitude: moved.longitude, latitude: moved.latitude });
+        await expect.poll(() => centrePixels(page, GROUND_GREEN), { timeout: 20000 }).toBe(10000);
+    });
+
+    await test.step(`Change the Height to ${moved.height}`, () => setField('height', moved.height));
+
+    await test.step(`Check: the model is ${moved.height} m high`, () =>
+        expectModelPlacement(page, 1, { ...moved, heading: 0 }));
+
+    await test.step(`Change Heading to ${moved.heading}`, () => setField('heading', moved.heading));
+
+    await test.step(`Check: the model is turned by ${moved.heading}°`, () =>
+        expectModelPlacement(page, 1, moved));
+
+    await test.step('Check: the model with no georeferencing did not move', () =>
+        expectModelPlacement(page, 0, MODEL_MAP_CENTRE));
+}
+
+describeIfFeature('cesium', 'IFC model', () => {
+    test.beforeEach(async({ page }) => {
+        test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
+        test.skip(!hasFeature('sampleFiles'), 'Requires feature sampleFiles');
+        await login(page);
+    });
+
+    test('IFC models are added from the catalog, placed by their georeferencing and moved', fromScenario('Maps/Options/Catalog — IFC Service'), ({ page, data }) =>
+        ifcService(page, data, { origin: MODEL_ORIGIN }));
+
+    test.fail('Counter-check: IFC models that are georeferenced are placed at the centre of the view', COUNTER_CHECK, ({ page, data }) =>
+        ifcService(page, data, { origin: MODEL_MAP_CENTRE }));
+});
+
+/**
+ * Point cloud of the fixture (scripts/make-3dtiles-fixture.mjs), where the boxes are: 36 red
+ * points, and 36 blue points 10 m above them and 8 m to the east. Drawn wide, each blue point
+ * covers part of a red one, which the lighting shades along the blue point.
+ */
+const CLOUD_URL = new URL('tileset-points.json', TILESET_URL).href;
+const CLOUD_POINTS = 36;
+
+/**
+ * Pixels of the point cloud around the centre of the globe: the `blue` ones of the upper
+ * points, the `red` ones of the lower points at their full colour, the `shaded` ones of the
+ * lower points darkened by the lighting and the mean red, 0 to 255, of those (`shade`);
+ * `drawn` counts every pixel with a colour, the ones on the edge of a point included.
+ */
+async function cloudPixels(page) {
+    const [x, y] = await globeCentre(page);
+    const { pixels, channels } = decodePng(await page.screenshot({ clip: { x: x - 120, y: y - 120, width: 240, height: 240 } }));
+    const counts = { blue: 0, red: 0, shaded: 0, drawn: 0 };
+    let shade = 0;
+    for (let offset = 0; offset < pixels.length; offset += channels) {
+        const [red, green, blue] = pixels.subarray(offset, offset + 3);
+        if (Math.max(red, green, blue) - Math.min(red, green, blue) > 30) {
+            counts.drawn++;
+        }
+        if (green < 10 && red < 10 && blue > 245) {
+            counts.blue++;
+        } else if (green < 10 && blue < 10 && red > 245) {
+            counts.red++;
+        } else if (green < 10 && blue < 10 && red > 10) {
+            counts.shaded++;
+            shade += red;
+        }
+    }
+
+    return { ...counts, shade: counts.shaded ? Math.round(shade / counts.shaded) : 0 };
+}
+
+/**
+ * Waits for a value of `cloudPixels` to get to the expected one, within a tolerance.
+ *
+ * @param {'blue'|'red'|'shaded'|'shade'|'drawn'} name
+ */
+async function expectCloudPixels(page, name, expected, tolerance = Math.ceil(expected * 0.05)) {
+    await expect.poll(async() => {
+        const value = (await cloudPixels(page))[name];
+
+        return Math.abs(value - expected) <= tolerance ? expected : value;
+    }, { timeout: 20000, message: `${name} of the point cloud, within ${tolerance}` }).toBe(expected);
+}
+
+/**
+ * Sets the shading options of a point cloud layer and reads their effect on the globe.
+ *
+ * @param {object} expected `pointSide`: side in pixels of a point for each maximum
+ * attenuation; `shade`: mean red of the shaded pixels for each lighting strength;
+ * `shaded`: shaded pixels for each lighting radius
+ */
+async function pointCloudShading(page, data, expected) {
+    const settings = page.locator('.ms-side-panel').filter({ hasText: 'Format' });
+    const field = (label) => settings.locator('.form-group').filter({ hasText: label }).locator('input[type="number"]');
+    const attenuation = settings.getByRole('checkbox', { name: /Enable attenuation/ });
+    const lighting = settings.getByRole('checkbox', { name: /Enable lighting/ });
+    const bluePixels = (side) => CLOUD_POINTS * side ** 2;
+
+    await test.step('Open the map', () =>
+        open3D(page, data, tilesMap([tilesLayer({ id: 'e2e_cloud', url: CLOUD_URL, title: 'E2E cloud' })])));
+
+    await test.step('Select the point cloud layer on TOC, click on Settings and on Display', async() => {
+        await openLayersDrawer(page);
+        await selectLayerNode(page, 'E2E cloud');
+        await layerToolbarButton(page, 'wrench').click();
+        await page.locator('a:has(.glyphicon-eye-open)').filter({ visible: true }).first().click();
+        await expect(settings.getByText('Visualization options')).toHaveCount(0);
+    });
+
+    await test.step('Change the Format to Point Cloud', async() => {
+        await settings.locator('.form-group').filter({ hasText: 'Format' }).locator('.Select-control').click();
+        await page.locator('.Select-option').filter({ hasText: 'Point Cloud' }).click();
+    });
+
+    await test.step('Check: the visualization options are shown, off, and the points are drawn as single pixels', async() => {
+        await expect(settings.getByText('Visualization options')).toBeVisible();
+        await expect(attenuation).not.toBeChecked();
+        await expect(lighting).not.toBeChecked();
+        await expect(lighting).toBeDisabled();
+        await expect(field('Maximum attenuation')).toBeDisabled();
+        await expect(field('Maximum attenuation')).toHaveValue('4');
+        // A point that is not on the centre of a pixel is spread over the pixels next to it.
+        await expect.poll(async() => (await cloudPixels(page)).drawn, { timeout: 20000 }).toBeGreaterThanOrEqual(2 * CLOUD_POINTS);
+        expect((await cloudPixels(page)).drawn).toBeLessThanOrEqual(2 * CLOUD_POINTS * 4);
+    });
+
+    await test.step('Enable attenuation', () => attenuation.check());
+
+    await test.step(`Check: with the maximum attenuation of 4 px the blue points are squares of ${expected.pointSide[4]} px`, async() => {
+        await expect(field('Maximum attenuation')).toBeEnabled();
+        await expectCloudPixels(page, 'blue', bluePixels(expected.pointSide[4]));
+    });
+
+    await test.step('Change the Max attenuation to 8', () => field('Maximum attenuation').fill('8'));
+
+    await test.step(`Check: the blue points are squares of ${expected.pointSide[8]} px`, () =>
+        expectCloudPixels(page, 'blue', bluePixels(expected.pointSide[8])));
+
+    await test.step('Enable the lighting: the attenuation turned it on, with strength 1 and radius 1', async() => {
+        await expect(lighting).toBeChecked();
+        await expect(field('Lighting strength')).toHaveValue('1');
+        await expect(field('Lighting radius')).toHaveValue('1');
+    });
+
+    await test.step(`Check: ${expected.shaded[1]} pixels of the red points are shaded, to a red of ${expected.shade[1]}`, async() => {
+        await expectCloudPixels(page, 'shaded', expected.shaded[1]);
+        await expectCloudPixels(page, 'shade', expected.shade[1], 10);
+    });
+
+    await test.step('Change the Lighting strength to 3', () => field('Lighting strength').fill('3'));
+
+    await test.step(`Check: the same pixels are shaded to a red of ${expected.shade[3]}`, async() => {
+        await expectCloudPixels(page, 'shade', expected.shade[3], 10);
+        await expectCloudPixels(page, 'shaded', expected.shaded[1]);
+    });
+
+    await test.step('Change the Lighting radius to 3', () => field('Lighting radius').fill('3'));
+
+    await test.step(`Check: ${expected.shaded[3]} pixels of the red points are shaded`, () =>
+        expectCloudPixels(page, 'shaded', expected.shaded[3]));
+
+    await test.step('Change the Lighting strength to 0. Check: no pixel of the red points is shaded', async() => {
+        await field('Lighting strength').fill('0');
+        await expectCloudPixels(page, 'shaded', 0, 0);
+        await expectCloudPixels(page, 'blue', bluePixels(expected.pointSide[8]));
+    });
+}
+
+describeIfFeature('cesium', 'Point cloud', () => {
+    test.beforeEach(async({ page }) => {
+        test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
+        test.skip(!hasFeature('sampleFiles'), 'Requires feature sampleFiles');
+        await login(page);
+    });
+
+    test('Point cloud shading options change the size and the lighting of the points', fromScenario('Maps/TOC — Point cloud shading options'), ({ page, data }) =>
+        pointCloudShading(page, data, { pointSide: { 4: 4, 8: 8 }, shade: { 1: 155, 3: 59 }, shaded: { 1: 316, 3: 880 } }));
+
+    test.fail('Counter-check: Point cloud shading draws points of 6 px with a maximum attenuation of 8 px', COUNTER_CHECK, ({ page, data }) =>
+        pointCloudShading(page, data, { pointSide: { 4: 4, 8: 6 }, shade: { 1: 155, 3: 59 }, shaded: { 1: 316, 3: 880 } }));
 });

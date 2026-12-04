@@ -1,8 +1,8 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
-import { openAppTarget } from './helpers/navigation.js';
-import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, scaleDenominator, FIXTURE_LAYER_TITLE } from './helpers/map.js';
+import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
+import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, scaleDenominator, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { countColor, findShapes } from './helpers/pixels.js';
 
@@ -56,6 +56,75 @@ const METADATA_OPTIONS = {
         }
     }]
 };
+
+/**
+ * Adds the fixture layer from the WMTS of the tile cache of GeoServer and identifies Rome.
+ *
+ * @param {object} expected `format`: FORMAT parameter of the GetFeatureInfo request, `null` when it has none
+ */
+async function wmtsFeatureInfo(page, data, expected) {
+    const map = await data.map({ data: mapConfig([]) });
+    const catalog = page.locator('.ms-catalog-panel');
+    const identify = page.locator('#identify-container');
+    let featureInfo;
+
+    await test.step('Open a new map', () => openMapViewer(page, map.id));
+
+    await test.step('Add the WMTS of the tile cache of GeoServer as a Catalog', async() => {
+        await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
+        await moveAwayFromTooltips(page);
+        await page.locator('button.toc-toolbar-button:has(.glyphicon-add-layer)').click();
+        await expect(catalog).toBeVisible({ timeout: 15000 });
+        await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();
+        await catalog.locator('select').first().selectOption({ label: 'WMTS' });
+        await catalog.getByRole('textbox').nth(0).fill('E2E WMTS');
+        await catalog.getByRole('textbox').nth(1).fill(`${getServiceUrl('geoserver')}/gwc/service/wmts`);
+        await catalog.getByRole('button', { name: 'Save' }).click();
+        await expect(catalog.locator('.Select-value-label').first()).toHaveText('E2E WMTS');
+    });
+
+    await test.step('Add a layer on map', async() => {
+        await catalog.getByRole('textbox', { name: 'Search' }).fill(FIXTURE_LAYER_NAME);
+        await page.keyboard.press('Enter');
+        const record = catalog.locator('.ms-catalog-card').filter({ has: page.getByText(FIXTURE_LAYER_NAME, { exact: true }) });
+        await expect(record).toHaveCount(1, { timeout: 20000 });
+        const tile = page.waitForResponse((response) => /gwc\/service\/wmts/i.test(response.url()) && /GetTile/i.test(response.url()) && response.ok(), { timeout: 30000 });
+        await record.locator('button:has(.glyphicon-plus)').first().click();
+        await expect(page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE })).toBeVisible({ timeout: 15000 });
+        await tile;
+        await catalog.locator('button:has(.glyphicon-1-close)').first().click();
+        await page.getByRole('navigation').locator('button:has(.glyphicon-1-close)').first().click();
+    });
+
+    await test.step('Click a feature on map', async() => {
+        // The map shows the five cities as red squares: from the north, Rome is the fourth.
+        const viewport = page.locator('.ol-viewport');
+        let cities = [];
+        await expect.poll(async() => {
+            cities = findShapes(await viewport.screenshot(), POINT_FILL).sort((first, second) => first.y - second.y);
+
+            return cities.length;
+        }, { timeout: 20000 }).toBe(5);
+        const box = await viewport.boundingBox();
+        const response = page.waitForResponse((r) => /request=GetFeatureInfo/i.test(r.url()), { timeout: 20000 });
+        await page.mouse.click(box.x + cities[3].x, box.y + cities[3].y);
+        featureInfo = await response;
+    });
+
+    await test.step(`Check: the WMTS GetFeatureInfo request has the FORMAT ${expected.format} and is answered`, async() => {
+        const params = new URL(featureInfo.url()).searchParams;
+        expect(params.get('service')).toBe('WMTS');
+        expect(params.get('layer')).toBe(FIXTURE_LAYER_NAME);
+        expect(params.get('format')).toBe(expected.format);
+        expect(featureInfo.status()).toBe(200);
+    });
+
+    await test.step('Check: the GFI opens on Rome and no error occurs', async() => {
+        await expect(identify).toHaveClass(/identify-active/, { timeout: 20000 });
+        await expect(identify.getByText('Roma').first()).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('.notification-error')).toHaveCount(0);
+    });
+}
 
 describeIfFeature('geoserverIntegration', 'Interoperability', () => {
     test.beforeEach(async({ page }) => {
@@ -210,4 +279,10 @@ describeIfFeature('geoserverIntegration', 'Interoperability', () => {
             await expect.poll(grid, { timeout: 15000 }).toBeGreaterThan(1000);
         });
     });
+
+    test('WMTS GetFeatureInfo requests carry the FORMAT parameter and open the identify panel', fromScenario('Interoperability — FORMAT parameter to WMTS GetFeatureInfo requests'), ({ page, data }) =>
+        wmtsFeatureInfo(page, data, { format: 'image/png' }));
+
+    test.fail('Counter-check: WMTS GetFeatureInfo requests sent without the FORMAT parameter', COUNTER_CHECK, ({ page, data }) =>
+        wmtsFeatureInfo(page, data, { format: null }));
 });
