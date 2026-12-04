@@ -73,17 +73,18 @@ on purpose, which must fail. It shows that the test can tell a wrong result from
 one. Put the steps in a function that takes the expected values, and call it from both:
 
 ```js
-import { counterCheck } from './fixtures.js';
+import { COUNTER_CHECK } from './fixtures.js';
 
 test('The layers drawer lists the layer of the map', describedAs(`...`), ({ page, data }) =>
     layersDrawer(page, data, ['E2E cities']));
 
-counterCheck('the drawer lists a layer that is not in the map', ({ page, data }) =>
+test.fail('Counter-check: the drawer lists a layer that is not in the map', COUNTER_CHECK, ({ page, data }) =>
     layersDrawer(page, data, ['E2E rivers']));
 ```
 
-The counter-check is titled `Counter-check: <title>`: give it words of the title of the
-test, in the same case, so that one `-g` runs both. Name the `Check: ...` steps from
+A counter-check is declared with `test.fail`, because it is expected to fail, and titled
+`Counter-check: ...`: give it words of the title of the test, in the same case, so that
+one `-g` runs both. Name the `Check: ...` steps from
 the expected values, so that the report of the counter-check says what it expected.
 Counter-checks run only with `E2E_COUNTERCHECKS=1`, when a test is written or reviewed.
 

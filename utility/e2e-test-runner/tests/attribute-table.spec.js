@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, describedAs, counterCheck } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, describedAs, COUNTER_CHECK } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget, openDropdown } from './helpers/navigation.js';
@@ -1204,7 +1204,7 @@ describeIfFeature('vectorAttributeTable', 'Attribute table of vector layers', ()
           is drawn at the centre of the map, in the part the table and the sidebar leave free
     `), ({ page, data }) => importedFileTable(page, data, [['Pisa', '90,000']]));
 
-    counterCheck('the attribute table of an imported file lists Genova with "Pi" in the filter', ({ page, data }) =>
+    test.fail('Counter-check: the attribute table of an imported file lists Genova with "Pi" in the filter', COUNTER_CHECK, ({ page, data }) =>
         importedFileTable(page, data, [['Genova', '560,000']]));
 
     test.describe('Together with a layer of a service', () => {
