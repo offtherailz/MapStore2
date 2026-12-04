@@ -15,6 +15,7 @@ const KNOWN_FEATURES = [
     'geoserverDb',           // that GeoServer publishes the PostGIS fixture layer
     'geofence',              // that GeoServer has GeoFence, for the Rules Manager
     'vectorAttributeTable',  // attribute table of vector layers (not in every version)
+    'extensions',            // the data directory is writable: extensions can be installed
     'cesium',                // 3D viewer available
     'printing',              // printing module deployed
     'mobile'                 // run the mobile-viewport variants
@@ -50,7 +51,8 @@ function parseJsonRecord(value) {
     }
 }
 
-const listedFeatures = parseList(process.env.E2E_FEATURES).reduce(
+// E2E_EXTRA_FEATURES adds to the features of the environment, e.g. the ones of a version.
+const listedFeatures = [...parseList(process.env.E2E_FEATURES), ...parseList(process.env.E2E_EXTRA_FEATURES)].reduce(
     (features, feature) => ({ ...features, [feature]: true }),
     {}
 );

@@ -17,13 +17,58 @@ if (!(width > 0 && height > 0)) {
     throw new Error(`E2E_VIEWPORT must be <width>x<height>, not "${process.env.E2E_VIEWPORT}"`);
 }
 
+/**
+ * Run described to the reporters that keep it with the results: E2E_RUN_NAME names the
+ * run, E2E_TARGET_VERSION is the version of the application under test, E2E_RUNNER_REF
+ * the commit of the suites.
+ */
+const run = {
+    name: process.env.E2E_RUN_NAME ?? envName,
+    target: baseURL,
+    targetVersion: process.env.E2E_TARGET_VERSION ?? '',
+    runnerRef: process.env.E2E_RUNNER_REF ?? '',
+    features: process.env.E2E_FEATURES ?? '',
+    knownIssues: process.env.E2E_KNOWN_ISSUES ?? ''
+};
+
+// Where the reporters of E2E_REPORTERS write, and what they are told about the run.
+const REPORTER_DEFAULTS = {
+    'allure-playwright': {
+        resultsDir: path.join(reports, 'allure-results'),
+        // The steps of the tests only: the actions of Playwright would show what is typed,
+        // passwords included.
+        detail: false,
+        environmentInfo: Object.fromEntries(Object.entries(run).filter(([, value]) => value))
+    },
+    'playwright-ctrf-json-reporter': {
+        outputDir: reports,
+        outputFile: 'ctrf-report.json',
+        buildName: run.name,
+        appVersion: run.targetVersion,
+        commit: run.runnerRef,
+        testEnvironment: run.target
+    }
+};
+
+/**
+ * Reporters added to the ones of the runner: E2E_REPORTERS lists their packages, which
+ * the project installs; E2E_REPORTER_OPTIONS is a JSON object of options by package.
+ */
+const reporterOptions = JSON.parse(process.env.E2E_REPORTER_OPTIONS ?? '{}');
+const extraReporters = (process.env.E2E_REPORTERS ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .map((name) => [name, { ...REPORTER_DEFAULTS[name], ...reporterOptions[name] }]);
+
 export default defineConfig({
     testDir: path.join(__dirname, 'tests'),
     // Clears fixtures left behind by an interrupted run: suites must be re-runnable.
     globalSetup: path.join(__dirname, 'tests', 'globalSetup.js'),
     metadata: {
         envName,
-        envFile: envFile ?? 'process.env'
+        envFile: envFile ?? 'process.env',
+        run
     },
     fullyParallel: false,
     forbidOnly: !!process.env.CI,
@@ -32,7 +77,9 @@ export default defineConfig({
     reporter: [
         ['html', { outputFolder: path.join(reports, 'html'), open: 'never' }],
         ['json', { outputFile: path.join(reports, 'results.json') }],
-        ['list']
+        ['junit', { outputFile: path.join(reports, 'junit.xml') }],
+        ['list'],
+        ...extraReporters
     ],
     use: {
         baseURL,

@@ -591,7 +591,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
         // Restoring the maximized slider freezes the dashboard: the page stops answering and
         // the map widget never asks the layer at the new time. Seen since react-grid-layout 2
         // (#12984).
-        test.fixme();
+        test.fail(hasKnownIssue('widgetMaximize'), 'Known issue widgetMaximize (#12984)');
         const map = await data.map({ data: mapConfig([background(), eventsLayer()]) });
         const dashboard = await data.dashboard();
 

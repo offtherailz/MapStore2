@@ -179,17 +179,13 @@ for (const type of TYPES) {
 
 test.describe('GeoStory sharing', () => {
     test('The shared link can reopen the story on the current section', fromScenario('GeoStory/Share — Include scroll position (@GH-1039)'), async({ page, data }) => {
-        // The URL of the shared view is expected to follow the current section while
-        // scrolling (epics/geostory.js urlUpdateOnScroll), but wheel scrolling leaves it
-        // unchanged, so the link never carries the section. To be investigated.
-        test.fixme(true, 'URL not updated with the current section while scrolling');
         const titles = ['E2E story start', 'E2E story middle', 'E2E story end'];
-        const story = await data.geostory({ data: titledStory(titles) });
+        const story = await data.geostory({ data: titledStory(titles, { cover: true }) });
         const geostoryType = TYPES[1];
 
         await login(page);
-        // The shared view of the story is the one that records the current section in its URL.
-        await openAppTarget(page, `#/geostory/shared/${story.id}`);
+        // The page of the story records the current section in its URL while it is read.
+        await openAppTarget(page, `#/geostory/${story.id}`);
         await expect(page.getByText(titles[0]).first()).toBeVisible({ timeout: 30000 });
         // Scrolled as a reader does: the story tracks the current section from wheel scrolling.
         await page.mouse.move(640, 400);

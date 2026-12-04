@@ -24,15 +24,21 @@ function textDashboard(title) {
     };
 }
 
-/** Story made of title sections, one per title. */
-function titledStory(titles) {
+/**
+ * Story made of title sections, one per title.
+ *
+ * @param {string[]} titles
+ * @param {object} [options]
+ * @param {boolean} [options.cover] sections as tall as the window, so the story scrolls
+ */
+function titledStory(titles, { cover = false } = {}) {
     return {
         type: 'cascade',
         sections: titles.map((title) => ({
             id: randomUUID(),
             type: 'title',
             title,
-            cover: false,
+            cover,
             contents: [{
                 id: randomUUID(),
                 type: 'text',

@@ -37,6 +37,8 @@
 #   E2E_SERVICES_JSON       Override service URLs, e.g. '{"geoserver":"http://..."}'
 #   E2E_IDENTITIES_JSON     Override the named test identities for the profile
 #   E2E_FEATURES            Override the profile feature gates
+#   E2E_EXTRA_FEATURES      Feature gates added to the ones of the profile, e.g. the ones
+#                           only a version has (vectorAttributeTable)
 #   E2E_KNOWN_ISSUES        Known issues of the version under test, see tests/config.js
 #   INITIAL_ADMIN_PASSWORD  Password the MapStore administrator is created with on the
 #                           empty database of the stack (default: a disposable test value).
@@ -142,7 +144,7 @@ CORE_SUITES="smoke,auth,accounts,homepage,maps,map-permissions,dashboard-views,r
 PROFILE_MAVEN[base]=""
 PROFILE_COMPOSE[base]="$BASE_COMPOSE"
 PROFILE_SUITES[base]="$CORE_SUITES"
-PROFILE_ENV[base]="${DB_ADMIN_ENV} E2E_FEATURES=cesium"
+PROFILE_ENV[base]="${DB_ADMIN_ENV} E2E_FEATURES=cesium,extensions"
 PROFILE_BASE_URL[base]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[base]=""
 PROFILE_DATADIR[base]=false
@@ -151,7 +153,7 @@ PROFILE_WAIT_KC[base]=false
 
 PROFILE_MAVEN[geoserver]=""
 PROFILE_COMPOSE[geoserver]="$BASE_COMPOSE ${RUNNER_DIR}/profiles/geoserver/docker-compose.e2e.yml"
-PROFILE_SUITES[geoserver]="smoke,geoserver,catalog,import-export,map-toc,map-tools,map-services,map-share,context-share,context-templates,search-bar,identify,print,url-params,dashboard,backgrounds,interoperability,attribute-table,export-data,layer-settings,toc-settings,filter-layer,legend,timeline,map-widgets,filter-widgets,dashboard-connections,dashboard-map-widgets,dashboard-data,geostory-media,layer-style,geostory-maps,map-3d"
+PROFILE_SUITES[geoserver]="smoke,geoserver,maps,context,map-views,catalog,import-export,map-toc,map-tools,map-services,map-share,context-share,context-templates,search-bar,identify,print,url-params,dashboard,backgrounds,interoperability,attribute-table,export-data,layer-settings,toc-settings,filter-layer,legend,timeline,map-widgets,filter-widgets,dashboard-connections,dashboard-map-widgets,dashboard-data,geostory-media,layer-style,geostory-maps,map-3d"
 PROFILE_ENV[geoserver]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,cesium,printing E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
 PROFILE_BASE_URL[geoserver]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[geoserver]=""
@@ -548,6 +550,7 @@ for raw_profile in "${PROFILE_LIST[@]}"; do
     [[ -n "${MS_USER_STANDARD:-}" ]]     && EXTRA_ENV+=" MS_USER_STANDARD=${MS_USER_STANDARD}"
     [[ -n "${MS_PASSWORD_STANDARD:-}" ]] && EXTRA_ENV+=" MS_PASSWORD_STANDARD=${MS_PASSWORD_STANDARD}"
     [[ -n "${E2E_FEATURES:-}" ]]         && EXTRA_ENV+=" E2E_FEATURES=${E2E_FEATURES}"
+    [[ -n "${E2E_EXTRA_FEATURES:-}" ]]   && EXTRA_ENV+=" E2E_EXTRA_FEATURES=${E2E_EXTRA_FEATURES}"
     [[ -n "${E2E_KNOWN_ISSUES:-}" ]]     && EXTRA_ENV+=" E2E_KNOWN_ISSUES=${E2E_KNOWN_ISSUES}"
     [[ -n "${E2E_SERVICES_JSON:-}" ]]    && EXTRA_ENV+=" E2E_SERVICES_JSON=${E2E_SERVICES_JSON}"
     [[ -n "${E2E_IDENTITIES_JSON:-}" ]]  && EXTRA_ENV+=" E2E_IDENTITIES_JSON=${E2E_IDENTITIES_JSON}"

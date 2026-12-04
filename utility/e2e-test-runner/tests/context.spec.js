@@ -155,6 +155,7 @@ test.describe('Application contexts', () => {
     });
 
     test('An uploaded extension is used by a context and then removed', fromScenario('Context/Extension — Add an extension'), async({ page, api, data }) => {
+        test.skip(!hasFeature('extensions'), 'Requires feature extensions');
         const extensionName = `E2EExtension${Math.random().toString(36).slice(2, 8)}`;
         const extensions = await createExtensionsClient();
 

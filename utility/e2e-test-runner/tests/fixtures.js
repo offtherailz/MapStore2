@@ -6,6 +6,7 @@
  * removed, even when the test fails halfway through.
  */
 
+import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import { supports } from './adapter.js';
 import { createGeoStoreClient, uniqueName } from './api/geostore.js';
@@ -283,13 +284,59 @@ function describeIfFeature(feature, title, body) {
 }
 
 /**
+ * Steps of the scenarios, by scenario name without its tags, read from the plans of
+ * E2E_SCENARIO_PLANS (comma-separated JSON files, see scripts/scenario-report.mjs).
+ */
+const scenarioSteps = new Map();
+for (const file of (process.env.E2E_SCENARIO_PLANS ?? '').split(',').map((entry) => entry.trim()).filter(Boolean)) {
+    for (const scenario of JSON.parse(readFileSync(file, 'utf8')).scenarios ?? []) {
+        scenarioSteps.set(scenario.name, scenario.steps ?? []);
+    }
+}
+
+/** A scenario and its steps as Markdown, for the description of the tests that cover it. */
+function scenarioDescription(scenario) {
+    const steps = scenarioSteps.get(scenario.replace(/\s*\(@[^)]*\)\s*$/, '')) ?? [];
+
+    return [`**${scenario}**`, '', ...steps.map((step, index) => `${index + 1}. ${(step.step ?? step).replace(/^\*\s*/, '')}`)].join('\n');
+}
+
+// Issue tracker the `@GH-<number>` tags of the scenarios point to.
+const ISSUES_URL = process.env.E2E_ISSUES_URL ?? 'https://github.com/geosolutions-it/MapStore2/issues/';
+
+/**
  * Records the original manual scenarios a test comes from, keeping the imported
  * CucumberStudio corpus traceable without a separate tracking document.
+ *
+ * Each scenario is a `cucumber` annotation. Reporters also get what they know how to
+ * show: an `issue` annotation with the URL of every `@GH-<number>` tag, the feature and
+ * the scenario as `feature` and `story` labels (Allure groups the tests by them) and,
+ * with E2E_SCENARIO_PLANS, the steps of the scenarios as `description`.
  *
  * @param {...string} scenarios e.g. 'Maps/CreateDelete — Create a Map (@GH-11458)'
  */
 function fromScenario(...scenarios) {
-    return { annotation: scenarios.map((description) => ({ type: 'cucumber', description })) };
+    const annotation = [];
+    const issues = new Set();
+    for (const description of scenarios) {
+        const [feature, ...rest] = description.split(' — ');
+        annotation.push({ type: 'cucumber', description });
+        if (rest.length) {
+            annotation.push({ type: 'allure.label.feature', description: feature });
+            annotation.push({ type: 'allure.label.story', description: rest.join(' — ') });
+        }
+        for (const [, number] of description.matchAll(/@GH-(\d+)/g)) {
+            issues.add(number);
+        }
+    }
+    if (scenarioSteps.size) {
+        annotation.push({ type: 'description', description: scenarios.map(scenarioDescription).join('\n\n') });
+    }
+    for (const number of issues) {
+        annotation.push({ type: 'issue', description: `${ISSUES_URL}${number}` });
+    }
+
+    return { annotation };
 }
 
 export { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI };

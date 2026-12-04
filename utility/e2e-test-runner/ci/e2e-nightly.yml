@@ -36,6 +36,10 @@ env:
   # their tests are expected to fail there. Remove an entry when the fix is merged.
   KNOWN_ISSUES_MASTER: ""
   KNOWN_ISSUES_STABLE: ""
+  # What only some of the tested versions have (E2E_EXTRA_FEATURES): its tests run there
+  # and are skipped elsewhere. Move an entry to the stable branch when it gets the feature.
+  FEATURES_MASTER: "vectorAttributeTable"
+  FEATURES_STABLE: ""
 
 jobs:
   plan:
@@ -59,12 +63,14 @@ jobs:
           PROFILES="${PROFILES:-base,geoserver,geofence,oidc,ldap}"
           # Nightly images: master-dev for master, <branch>-qa for a stable branch.
           matrix=$(jq -cn --arg targets "$TARGETS" --arg profiles "$PROFILES" \
-            --arg master "$KNOWN_ISSUES_MASTER" --arg stable "$KNOWN_ISSUES_STABLE" '
+            --arg master "$KNOWN_ISSUES_MASTER" --arg stable "$KNOWN_ISSUES_STABLE" \
+            --arg featuresMaster "$FEATURES_MASTER" --arg featuresStable "$FEATURES_STABLE" '
             [ ($targets | split(",")[]) as $ref
               | ($profiles | split(",")[]) as $profile
               | { ref: $ref,
                   image: ("geosolutionsit/mapstore2:" + (if $ref == "master" then "master-dev" else $ref + "-qa" end)),
                   knownIssues: (if $ref == "master" then $master else $stable end),
+                  extraFeatures: (if $ref == "master" then $featuresMaster else $featuresStable end),
                   profile: $profile } ]')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix" | jq .
@@ -130,6 +136,7 @@ jobs:
         env:
           CI: "true"
           E2E_KNOWN_ISSUES: ${{ matrix.knownIssues }}
+          E2E_EXTRA_FEATURES: ${{ matrix.extraFeatures }}
         run: bash utility/e2e-test-runner/e2e-docker.sh --profiles "${{ matrix.profile }}" --image "${{ matrix.image }}"
 
       - name: Summary
