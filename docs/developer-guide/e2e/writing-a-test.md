@@ -55,13 +55,34 @@ test('The layers drawer lists the layer of the map', describedAs(`
     await test.step('Open the layers drawer', async() => {
         // ...
     });
+    await test.step('Check: the drawer lists one layer, "E2E cities"', async() => {
+        await expect(page.locator('.ms-node-layer')).toHaveText(['E2E cities']);
+    });
 });
 ```
 
 `describedAs` holds the description of step 1: the report shows it beside what the test
-did. Each numbered step becomes a `test.step` with the same words. Tests converted from
-the imported manual scenarios use `fromScenario('<scenario name>')` instead, which
-links them to their scenario.
+did. Each numbered step becomes a `test.step` with the same words, and each expected
+result a step named `Check: ...` that holds its assertions: who reviews the test reads
+in the report what was done and what was checked, without reading the code. Tests
+converted from the imported manual scenarios use `fromScenario('<scenario name>')`
+instead, which links them to their scenario.
+
+A new test comes with a counter-check: the same steps with one expectation that is wrong
+on purpose, which must fail. It shows that the test can tell a wrong result from a right
+one. Put the steps in a function that takes the expected values, and call it from both:
+
+```js
+import { counterCheck } from './fixtures.js';
+
+test('The layers drawer lists the layer of the map', describedAs(`...`), ({ page, data }) =>
+    layersDrawer(page, data, ['E2E cities']));
+
+counterCheck('the drawer lists a layer that is not in the map', ({ page, data }) =>
+    layersDrawer(page, data, ['E2E rivers']));
+```
+
+Counter-checks run only with `E2E_COUNTERCHECKS=1`, when a test is written or reviewed.
 
 Rules that keep a test reliable:
 
@@ -104,6 +125,10 @@ BASE_URL=... MS_USER=... MS_PASSWORD=... E2E_FEATURES=... \
   npm run e2e:raw -- utility/e2e-test-runner/tests/<area>.spec.js \
   -g "<title of the test>" --repeat-each 3
 ```
+
+Add `E2E_COUNTERCHECKS=1` to run the counter-check with the test: the test passes and
+its counter-check fails as expected (Playwright reports both as passed; an unexpected
+pass of the counter-check is an error).
 
 A test is done when it passes three times in a row. Check that the output says
 `passed` and not `skipped`: a test of a feature missing from `E2E_FEATURES` is skipped
