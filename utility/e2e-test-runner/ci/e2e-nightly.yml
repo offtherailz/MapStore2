@@ -34,7 +34,7 @@ env:
   PLAYWRIGHT_VERSION: "1.64.0"
   # Defects the tested versions are known to have (E2E_KNOWN_ISSUES, see tests/config.js):
   # their tests are expected to fail there. Remove an entry when the fix is merged.
-  KNOWN_ISSUES_MASTER: "widgetMaximize,searchAfterSaveAs"
+  KNOWN_ISSUES_MASTER: ""
   KNOWN_ISSUES_STABLE: ""
 
 jobs:

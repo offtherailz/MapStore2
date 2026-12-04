@@ -529,19 +529,25 @@ test.describe('Homepage', () => {
          * on the row of the account menu; in the viewers the home button is in that group.
          */
         async function expectAboutOnTheRight({ home }) {
-            await expect(aboutButton).toHaveCount(1);
-            const bar = await navbar.boundingBox();
-            const about = await aboutButton.boundingBox();
-            const account = await page.locator('#mapstore-login-menu').boundingBox();
-            expect(about.x).toBeGreaterThan(bar.x + bar.width * 0.75);
-            expect(Math.abs(about.y - account.y)).toBeLessThan(2);
-            expect(about.x).toBeLessThan(account.x);
+            const accountMenu = page.locator('#mapstore-login-menu');
             const homeButton = navbar.locator('button:has(.glyphicon-home)');
-            if (home) {
-                const homeBox = await homeButton.boundingBox();
-                expect(Math.abs(about.y - homeBox.y)).toBeLessThan(2);
-                expect(Math.abs(homeBox.x - about.x)).toBeLessThan(4 * about.width);
-            } else {
+            await expect(aboutButton).toHaveCount(1);
+            // The top bar of a viewer is drawn again while the resource loads: measured
+            // until the buttons stay in place.
+            await expect(async() => {
+                const bar = await navbar.boundingBox();
+                const about = await aboutButton.boundingBox();
+                const account = await accountMenu.boundingBox();
+                expect(about.x).toBeGreaterThan(bar.x + bar.width * 0.75);
+                expect(Math.abs(about.y - account.y)).toBeLessThan(2);
+                expect(about.x).toBeLessThan(account.x);
+                if (home) {
+                    const homeBox = await homeButton.boundingBox();
+                    expect(Math.abs(about.y - homeBox.y)).toBeLessThan(2);
+                    expect(Math.abs(homeBox.x - about.x)).toBeLessThan(4 * about.width);
+                }
+            }).toPass({ timeout: 15000 });
+            if (!home) {
                 await expect(homeButton).toHaveCount(0);
             }
         }
