@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, describedAs } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, describedAs, counterCheck } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget, openDropdown } from './helpers/navigation.js';
@@ -15,7 +15,7 @@ import {
 } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { insertFeature, deleteFeatures, findFeatures } from './api/wfs.js';
-import { mapPixels, countColor } from './helpers/pixels.js';
+import { mapPixels, countColor, findShapes } from './helpers/pixels.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
 
@@ -995,6 +995,88 @@ const values = async(rowLocator) => (await rowLocator.locator('.react-grid-Cell'
     .map((value) => value.trim())
     .filter(Boolean);
 
+/** Content of a GeoJSON file with the three cities of `citiesLayer`. */
+const CITIES_GEOJSON = JSON.stringify({
+    type: 'FeatureCollection',
+    features: citiesLayer().features.map(({ properties, geometry }) => ({ type: 'Feature', properties, geometry }))
+});
+const CITIES_ROWS = [['Genova', '560,000'], ['Pisa', '90,000'], ['Lucca', '89,000']];
+
+/** Values of the rows of the table, in their order. */
+const listedRows = async(page) => Promise.all((await rows(page).all()).map(values));
+
+/** Denominator of the scale shown by the footer of the viewer. */
+const scaleDenominator = async(page) => Number((await page.locator('#mapstore-scalebox select option:checked').innerText()).replace(/^1\s*:\s*/, ''));
+
+/**
+ * Distance in pixels of the feature selected in the table from the centre of the part of the
+ * map that the table and the sidebar leave free. Infinity unless exactly one is drawn.
+ */
+async function selectedFeatureOffCentre(page) {
+    const viewport = page.locator('.ol-viewport');
+    const map = await viewport.boundingBox();
+    const table = await grid(page).boundingBox();
+    const sidebar = await page.locator('#mapstore-sidebar-menu-container').boundingBox();
+    const shapes = findShapes(await viewport.screenshot(), HIGHLIGHT, { tolerance: 15 });
+    if (shapes.length !== 1) {
+        return Infinity;
+    }
+
+    return Math.hypot(shapes[0].x - (sidebar.x - map.x) / 2, shapes[0].y - (table.y - map.y) / 2);
+}
+
+/**
+ * Imports the file of the cities in a map with no layers, then filters its attribute table
+ * and zooms to Genova.
+ *
+ * @param {string[][]} filtered rows expected with "Pi" in the filter of the column city
+ */
+async function importedFileTable(page, data, filtered) {
+    const map = await data.map({ data: mapConfig([]) });
+    const genova = row(page, 'Genova');
+
+    await openMapViewer(page, map.id);
+
+    await test.step('Import the file with the import tool of the map and confirm the dialog with "Finish"', async() => {
+        await page.locator('button:has(.glyphicon-upload)').first().click();
+        await page.locator('input[type="file"]').setInputFiles({ name: 'cities.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(CITIES_GEOJSON) });
+        // Each vector file gets a style step before it is added.
+        const styleDialog = page.locator('[role="dialog"]').filter({ hasText: 'Add local vector files' });
+        await styleDialog.getByRole('button', { name: 'Finish' }).click();
+        await expect(styleDialog).toBeHidden();
+    });
+    await test.step('Select the layer cities in the layers drawer and open its attribute table', () => openAttributeTable(page, 'cities'));
+    await test.step('Check: the table is titled cities.geojson, has the columns city and pop and lists three rows', async() => {
+        await expect(grid(page).locator('.data-grid-top-toolbar-title')).toHaveText('cities.geojson');
+        expect(await columns(page)).toEqual(['city', 'pop']);
+        await expect.poll(() => listedRows(page)).toEqual(CITIES_ROWS);
+    });
+
+    await test.step('Type "Pi" in the filter of the column city', () => quickFilter(page, 'city', 'Pi'));
+    await test.step(`Check: the table lists one row, ${filtered[0].join(' ')}`, async() => {
+        await expect.poll(() => listedRows(page)).toEqual(filtered);
+    });
+
+    await test.step('Empty the filter', () => quickFilter(page, 'city', ''));
+    await test.step('Check: the table lists the three rows again', async() => {
+        await expect.poll(() => listedRows(page)).toEqual(CITIES_ROWS);
+    });
+
+    await test.step('Click the row of Genova', () => genova.getByText('Genova').click());
+    await test.step('Check: the footer of the table reads "3 Items ( 1 Selected )"', async() => {
+        await expect(grid(page).locator('.data-grid-bottom-toolbar')).toHaveText('3 Items ( 1 Selected )');
+    });
+
+    const before = await scaleDenominator(page);
+    await test.step('Click "Zoom to feature" on the row of Genova', () => genova.locator('.glyphicon-zoom-to').click());
+    await test.step('Check: the scale in the footer of the page has a smaller denominator than before', async() => {
+        await expect.poll(() => scaleDenominator(page), { timeout: 20000 }).toBeLessThan(before);
+    });
+    await test.step('Check: the point of Genova is drawn at the centre of the map', async() => {
+        await expect.poll(() => selectedFeatureOffCentre(page), { timeout: 20000 }).toBeLessThanOrEqual(10);
+    });
+}
+
 describeIfFeature('vectorAttributeTable', 'Attribute table of vector layers', () => {
     test.beforeEach(async({ page }) => {
         await login(page);
@@ -1097,6 +1179,33 @@ describeIfFeature('vectorAttributeTable', 'Attribute table of vector layers', ()
             expect(await values(rows(page).first())).toEqual(['Genova', '560,000']);
         });
     });
+
+    test('The attribute table of an imported file lists, filters and zooms to its features', describedAs(`
+        **Start**: admin logged in, a map with no layers. A file \`cities.geojson\` with three
+        points and the attributes \`city\` and \`pop\`: Genova (pop 560000, lon 8.93 lat 44.41),
+        Pisa (pop 90000, lon 10.4 lat 43.72), Lucca (pop 89000, lon 10.5 lat 43.84).
+
+        1. Import the file with the import tool of the map and confirm the dialog with "Finish"
+        2. Select the layer \`cities\` in the layers drawer and open its attribute table
+        3. Type "Pi" in the filter of the column \`city\`
+        4. Empty the filter
+        5. Click the row of Genova
+        6. Click "Zoom to feature" on the row of Genova
+
+        **Expected**:
+
+        - after step 2 the table is titled \`cities.geojson\`, has the columns \`city\` and
+          \`pop\` and lists three rows: Genova 560,000 / Pisa 90,000 / Lucca 89,000
+        - after step 3 it lists one row: Pisa 90,000
+        - after step 4 it lists the three rows again
+        - after step 5 the footer of the table reads "3 Items ( 1 Selected )"
+        - after step 6 the scale of the map, in the footer of the page, is larger than before
+          (a smaller denominator than the one it had before the click) and the point of Genova
+          is drawn at the centre of the map, in the part the table and the sidebar leave free
+    `), ({ page, data }) => importedFileTable(page, data, [['Pisa', '90,000']]));
+
+    counterCheck('the attribute table of an imported file lists Genova with "Pi" in the filter', ({ page, data }) =>
+        importedFileTable(page, data, [['Genova', '560,000']]));
 
     test.describe('Together with a layer of a service', () => {
         test.skip(() => !hasFeature('geoserverDb'), 'Requires feature geoserverDb');

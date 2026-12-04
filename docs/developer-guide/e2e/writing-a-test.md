@@ -82,7 +82,13 @@ counterCheck('the drawer lists a layer that is not in the map', ({ page, data })
     layersDrawer(page, data, ['E2E rivers']));
 ```
 
+The counter-check is titled `Counter-check: <title>`: give it words of the title of the
+test, in the same case, so that one `-g` runs both. Name the `Check: ...` steps from
+the expected values, so that the report of the counter-check says what it expected.
 Counter-checks run only with `E2E_COUNTERCHECKS=1`, when a test is written or reviewed.
+
+A panel covers part of the map: "the centre of the map" in a description means the
+centre of the part left free, unless it says otherwise.
 
 Rules that keep a test reliable:
 
