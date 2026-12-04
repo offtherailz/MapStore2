@@ -74,6 +74,10 @@ export default defineConfig({
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 2 : 0,
     workers: process.env.CI ? 1 : 1,
+    // A counter-check repeats a test with an expectation that is wrong on purpose and
+    // must fail: it proves that the test checks something. E2E_COUNTERCHECKS=1 runs them,
+    // when a test is written or reviewed; the other runs leave them out.
+    grepInvert: process.env.E2E_COUNTERCHECKS ? undefined : /@countercheck/,
     reporter: [
         ['html', { outputFolder: path.join(reports, 'html'), open: 'never' }],
         ['json', { outputFile: path.join(reports, 'results.json') }],

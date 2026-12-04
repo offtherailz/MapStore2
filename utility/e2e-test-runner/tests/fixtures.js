@@ -359,4 +359,17 @@ function describedAs(text, { issues = [] } = {}) {
     };
 }
 
-export { test, expect, describeIfFeature, fromScenario, describedAs, THUMBNAIL_DATA_URI };
+/**
+ * Declares the counter-check of a test: its steps again, with an expectation that is
+ * wrong on purpose. A counter-check must fail, and a failure is its success: it shows
+ * that the test it mirrors does check what it says. Share the steps of the two in a
+ * function taking the expected values. Counter-checks run with E2E_COUNTERCHECKS=1.
+ *
+ * @param {string} title what is expected wrongly, e.g. 'the filter "Pi" lists Genova'
+ * @param {function} body the test body, as for `test`
+ */
+function counterCheck(title, body) {
+    test.fail(`Counter-check: ${title}`, { tag: '@countercheck' }, body);
+}
+
+export { test, expect, describeIfFeature, fromScenario, describedAs, counterCheck, THUMBNAIL_DATA_URI };

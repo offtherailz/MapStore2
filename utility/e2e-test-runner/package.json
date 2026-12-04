@@ -20,9 +20,7 @@
     },
     "license": "BSD-2-Clause",
     "dependencies": {
-        "@playwright/test": "1.65.1"
-    },
-    "optionalDependencies": {
+        "@playwright/test": "1.65.1",
         "allure": "3.33.0",
         "allure-playwright": "3.15.0",
         "playwright-ctrf-json-reporter": "0.3.0"

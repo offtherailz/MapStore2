@@ -1,7 +1,7 @@
 # Writing an E2E test in five steps
 
-A short path to add one test. The [testing guide](testing-guide.md) and the
-[authoring playbook](test-authoring-playbook.md) hold the details.
+A short path to add one test. [End-to-end tests](testing-guide.md) tells how to run
+them; the [reference](reference.md) lists the helpers, the features and the variables.
 
 ## 1. Describe the test in plain words
 
@@ -68,16 +68,34 @@ Rules that keep a test reliable:
 - **Create what the test needs** with the `data` fixture (`data.map`, `data.context`,
   ...): it is deleted at the end. Never rely on resources already in the instance.
 - **Reuse the helpers** in `tests/helpers/` (login, opening a map, the layers drawer,
-  pixels of the map) before writing new selectors.
+  pixels of the map) before writing new selectors. The reference
+  [lists them](reference.md#what-a-test-can-use).
 - **Assert values**, not presence: texts, counts, colours of the map, requests sent.
+  Assert after each important action, not only at the end, and check that a saved
+  change is still there after a reload.
 - **No fixed waits** (`waitForTimeout`): wait for what the user would see.
-- **Skip what the environment lacks** with `describeIfFeature('<feature>', ...)`.
+- **Skip what the environment lacks** with `describeIfFeature('<feature>', ...)` for a
+  block, or `test.skip(!hasFeature('<feature>'), '<reason>')` for one test. Never skip
+  on whether an element happens to be on the page.
+- **No host, credential or outside service** in a spec: use `getIdentity('<name>')`,
+  `getServiceUrl('geoserver')` and the fixture layer of the `geoserver` profile.
 - A step that cannot be automated is left out and said in the description; it is
   never faked.
 - **When the application does not do what the description says**, the assertion stays
   as described and the test stays red: report the step, the values seen and the
   screenshot. The description or the application is then corrected; the assertion is
   never loosened to pass.
+
+Selectors, in order of preference:
+
+1. `getByRole` with the accessible name, then `getByLabel` or `getByPlaceholder` for
+   form fields;
+2. `getByText`, for a text the user reads and that does not change;
+3. a CSS selector, when nothing else identifies the element.
+
+Most toolbar buttons of the viewers have no accessible name, only a tooltip: select them
+by their icon, as in `button.toc-toolbar-button:has(.glyphicon-wrench)`, not by their
+position.
 
 ## 4. Run it, then run it again
 
