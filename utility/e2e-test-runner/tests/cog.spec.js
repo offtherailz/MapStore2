@@ -183,7 +183,7 @@ async function openMapSettings(page) {
 }
 
 // The COG file is served by the proxy of the geoserver profile.
-describeIfFeature('geoserverIntegration', 'COG layers', () => {
+describeIfFeature('sampleFiles', 'COG layers', () => {
     test.beforeEach(async({ page }) => {
         await login(page);
     });

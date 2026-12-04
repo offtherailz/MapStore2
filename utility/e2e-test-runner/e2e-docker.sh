@@ -154,7 +154,7 @@ PROFILE_WAIT_KC[base]=false
 PROFILE_MAVEN[geoserver]=""
 PROFILE_COMPOSE[geoserver]="$BASE_COMPOSE ${RUNNER_DIR}/profiles/geoserver/docker-compose.e2e.yml"
 PROFILE_SUITES[geoserver]="smoke,geoserver,maps,context,map-views,catalog,import-export,map-toc,map-tools,map-services,map-share,context-share,context-templates,search-bar,identify,print,url-params,dashboard,backgrounds,interoperability,attribute-table,export-data,layer-settings,toc-settings,filter-layer,legend,timeline,map-widgets,filter-widgets,dashboard-connections,dashboard-map-widgets,dashboard-data,geostory-media,layer-style,geostory-maps,map-3d,cog,tiles-3d"
-PROFILE_ENV[geoserver]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,cesium,printing E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
+PROFILE_ENV[geoserver]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,sampleFiles,cesium,printing E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
 PROFILE_BASE_URL[geoserver]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[geoserver]=""
 PROFILE_DATADIR[geoserver]=false
@@ -166,7 +166,7 @@ PROFILE_WAIT_KC[geoserver]=false
 PROFILE_MAVEN[geofence]=""
 PROFILE_COMPOSE[geofence]="${PROFILE_COMPOSE[geoserver]} ${RUNNER_DIR}/profiles/geofence/docker-compose.e2e.yml"
 PROFILE_SUITES[geofence]="smoke,rules-manager"
-PROFILE_ENV[geofence]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,geofence E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
+PROFILE_ENV[geofence]="${DB_ADMIN_ENV} E2E_FEATURES=geoserverIntegration,geoserverDb,sampleFiles,geofence E2E_SERVICES_JSON={\"geoserver\":\"http://localhost:${E2E_GEOSERVER_PORT}/geoserver\"}"
 PROFILE_BASE_URL[geofence]="http://localhost:${E2E_MAPSTORE_PORT}/mapstore/"
 PROFILE_ENV_FILE[geofence]=""
 PROFILE_DATADIR[geofence]=false

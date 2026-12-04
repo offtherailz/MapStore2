@@ -254,6 +254,7 @@ function collectErrors(page) {
 describeIfFeature('cesium', '3D Tiles', () => {
     test.beforeEach(async({ page }) => {
         test.skip(!hasFeature('geoserverDb'), 'Requires feature geoserverDb');
+        test.skip(!hasFeature('sampleFiles'), 'Requires feature sampleFiles');
         await login(page);
     });
 

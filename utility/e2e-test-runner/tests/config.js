@@ -14,6 +14,7 @@ const KNOWN_FEATURES = [
     'geoserverIntegration',  // a GeoServer is reachable and preconfigured in the catalog
     'geoserverDb',           // that GeoServer publishes the PostGIS fixture layer
     'geofence',              // that GeoServer has GeoFence, for the Rules Manager
+    'sampleFiles',           // the files of profiles/geoserver/www are served at /e2e-www/
     'vectorAttributeTable',  // attribute table of vector layers (not in every version)
     'extensions',            // the data directory is writable: extensions can be installed
     'cesium',                // 3D viewer available

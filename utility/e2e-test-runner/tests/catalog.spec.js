@@ -254,6 +254,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
     });
 
     test('A FlatGeobuf file is added as a service and drawn on the map', fromScenario('Maps/Options — Support for FlatGeobuf'), async({ page, api, data }) => {
+        test.skip(!hasFeature('sampleFiles'), 'Requires feature sampleFiles');
         const catalog = await openCatalog(page, data);
 
         await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();

@@ -548,6 +548,8 @@ All test files must end in `.spec.js`.
 
 The proxy of the geoserver profile serves `profiles/geoserver/www/` at `/e2e-www/`, on the
 origin of MapStore and with range requests, for the layers that read a file by its URL.
+The tests that read them require the `sampleFiles` feature: an environment that serves
+the folder at that path declares it, the others skip those tests.
 
 | File | Content |
 |------|---------|
