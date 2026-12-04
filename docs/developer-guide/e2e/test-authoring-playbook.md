@@ -167,6 +167,38 @@ test.skip(!identity, 'Requires an ldapUser identity');
 await login(page, identity.username, identity.password);
 ```
 
+A project built on MapStore declares in its adapter what it does not have
+(`unsupported`, listed in `tests/adapter.js`). Gate on it with `supports()`, never on
+whether an element happens to be on the page: the whole test when it is about that
+capability, only the step otherwise.
+
+```js
+import { supports } from './adapter.js';
+
+test('The About panel opens from the top bar', async({ page }) => {
+    test.skip(!supports('about'), 'No About panel here');
+    // steps
+});
+
+await test.step('The top bar has the About button', async(step) => {
+    step.skip(!supports('about'), 'No About panel here');
+    // steps
+});
+```
+
+Write for any project, not only for the MapStore defaults:
+
+- home page: `openAppTarget(page, '#/')` and `homeUrlPattern()` (`helpers/navigation.js`),
+  never a literal `#/`;
+- another user: `data.user({ reuse: true })` when any non-administrator will do, and sign
+  in with its `password`;
+- another language: `switchLanguage(page, ITALIAN)` (`helpers/language.js`), after saving
+  what the test checks;
+- plugin configuration: `servedPluginCfg(page, name)` (`helpers/localConfig.js`) for an
+  expectation that follows the configuration, or `routeLocalConfig` to set the value
+  the test needs;
+- pixels: positions relative to the map (`.ol-viewport`), not to the window.
+
 ## 7) Selector strategy (long-term stability)
 
 Use selectors in this priority order to reduce maintenance cost:

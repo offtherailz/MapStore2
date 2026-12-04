@@ -34,4 +34,38 @@ function withPluginCfg(config, name, cfg) {
     return { ...config, plugins };
 }
 
-export { routeLocalConfig, withPluginCfg };
+/**
+ * Reads `configs/localConfig.json` as the instance serves it.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<object>}
+ */
+async function servedLocalConfig(page) {
+    const response = await page.request.get('configs/localConfig.json');
+    if (!response.ok()) {
+        throw new Error(`configs/localConfig.json answered ${response.status()}`);
+    }
+
+    return response.json();
+}
+
+/**
+ * Configuration of a plugin in the served `localConfig.json`, for the expectations that
+ * follow how the instance configures it. A plugin listed by name only has an empty one.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name plugin name, e.g. `Catalog`
+ * @param {string} [mode] plugin list, e.g. `desktop`
+ * @returns {Promise<object>} the cfg of the plugin
+ */
+async function servedPluginCfg(page, name, mode = 'desktop') {
+    const config = await servedLocalConfig(page);
+    const entry = (config.plugins?.[mode] ?? []).find((plugin) => (plugin?.name ?? plugin) === name);
+    if (!entry) {
+        throw new Error(`plugin ${name} not in the ${mode} plugins of localConfig.json`);
+    }
+
+    return typeof entry === 'string' ? {} : entry.cfg ?? {};
+}
+
+export { routeLocalConfig, withPluginCfg, servedLocalConfig, servedPluginCfg };

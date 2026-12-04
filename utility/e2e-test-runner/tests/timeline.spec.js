@@ -126,7 +126,7 @@ describeIfFeature('geoserverIntegration', 'Timeline', () => {
         await test.step('The catalog opens above the timeline, which does not cover it', async() => {
             await openLayersDrawer(page);
             await page.locator('button.toc-toolbar-button:has(.glyphicon-add-layer)').click();
-            const catalog = page.locator('.ms-side-panel').filter({ hasText: 'Catalog' }).first();
+            const catalog = page.locator('.ms-side-panel.ms-catalog-panel').first();
             await expect(catalog).toBeVisible({ timeout: 20000 });
             const panel = await catalog.boundingBox();
             const bar = await timeline(page).boundingBox();

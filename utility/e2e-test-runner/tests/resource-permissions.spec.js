@@ -1,8 +1,9 @@
 import { test, expect, fromScenario } from './fixtures.js';
-import { login, logout, closeLoginDialog } from './helpers/auth.js';
+import { login, logout, expectAccessDenied } from './helpers/auth.js';
+import { supports } from './adapter.js';
 import { openAppTarget, openDropdown } from './helpers/navigation.js';
 import { openDashboard, addWidget, commitTextWidgetBody, saveWidget, saveDashboard } from './helpers/dashboard.js';
-import { openGeostory, expectGeostoryDenied, enterEditMode, addSection, saveGeostory, errors } from './helpers/geostory.js';
+import { openGeostory, enterEditMode, addSection, saveGeostory, errors } from './helpers/geostory.js';
 import { textDashboard, titledStory } from './helpers/content.js';
 import {
     detailsPanel,
@@ -31,10 +32,10 @@ const TYPES = [
         // The text widget of textDashboard, the only widget of the dashboard.
         content: (page) => page.locator('.mapstore-widget-card'),
         async expectDenied(page, id) {
-            await openDashboard(page, id);
-            await expect(errors(page)).toHaveText([/Error loading dashboard\s*This dashboard is not public\. Please try to login/], { timeout: 20000 });
-            await expect(page.locator('.mapstore-widget-card')).toHaveCount(0);
-            await closeLoginDialog(page);
+            await expectAccessDenied(page, id, () => openAppTarget(page, `#/dashboard/${id}`), async() => {
+                await expect(errors(page)).toHaveText([/Error loading dashboard\s*This dashboard is not public\. Please try to login/], { timeout: 20000 });
+                await expect(page.locator('.mapstore-widget-card')).toHaveCount(0);
+            });
         },
         // The tools sit in the side bar, always visible.
         openTools: async() => {},
@@ -54,8 +55,10 @@ const TYPES = [
         // The single title section of titledStory.
         content: (page) => page.locator('.ms-section'),
         async expectDenied(page, id) {
-            await expectGeostoryDenied(page, id, 403, 'Please login');
-            await closeLoginDialog(page);
+            await expectAccessDenied(page, id, () => openAppTarget(page, `#/geostory/${id}`), async() => {
+                await expect(errors(page)).toHaveText([/Error\s*Please login/], { timeout: 20000 });
+                await expect(page.locator('.ms-section')).toHaveCount(0);
+            });
         },
         // The story is requested a second time right after it shows up, and the navbar drawn
         // again closes a menu opened in between.
@@ -137,7 +140,6 @@ for (const type of TYPES) {
             const text = `E2E ${type.label} for everyone`;
             const resource = await type.create(data, text);
 
-            // The login dialog opens with the error, and is closed by the check.
             await test.step('Without permission, an anonymous visitor is asked to login', async() => {
                 await type.expectDenied(page, resource.id);
             });
@@ -204,7 +206,7 @@ for (const type of TYPES) {
 
         test(`An IP range permission grants access to the ${type.label} only to matching clients`, fromScenario(`${type.feature} — ${type.label} Permissions with IP range (@GH-11332)`), async({ page, api, data }) => {
             const resource = await type.create(data);
-            const user = await data.user({ password: MEMBER_PASSWORD });
+            const user = await data.user({ password: MEMBER_PASSWORD, reuse: true });
             // The client network cannot change during the test: a range that no client
             // matches stands for being outside the VPN, one that every client matches for
             // being inside.
@@ -227,7 +229,7 @@ for (const type of TYPES) {
             await test.step('Outside the range, neither an anonymous visitor nor a user finds the resource', async() => {
                 await signOut(page);
                 await expect(await searchCards(page, resource.name)).toHaveCount(0);
-                await login(page, user.name, MEMBER_PASSWORD);
+                await login(page, user.name, user.password);
                 await expect(await searchCards(page, resource.name)).toHaveCount(0);
             });
 
@@ -240,7 +242,7 @@ for (const type of TYPES) {
             await test.step('Inside the range, both the anonymous visitor and the user find it', async() => {
                 await signOut(page);
                 await expect(await searchCards(page, resource.name)).toHaveCount(1);
-                await login(page, user.name, MEMBER_PASSWORD);
+                await login(page, user.name, user.password);
                 await expect(await searchCards(page, resource.name)).toHaveCount(1);
             });
         });
@@ -255,7 +257,10 @@ for (const type of TYPES) {
                 await expect(page.locator(`:is(button, a):has(.glyphicon-${glyph})`).first(), glyph).toBeVisible();
             }
             await expect(page.locator('.ms-brand-navbar button:has(.glyphicon-trash)')).toBeVisible();
-            await expect(page.locator('.ms-brand-navbar button:has(.glyphicon-info-sign)')).toBeVisible();
+            await test.step('The top bar has the About button', async(step) => {
+                step.skip(!supports('about'), 'No About panel here');
+                await expect(page.locator('.ms-brand-navbar button:has(.glyphicon-info-sign)')).toBeVisible();
+            });
         });
     });
 }

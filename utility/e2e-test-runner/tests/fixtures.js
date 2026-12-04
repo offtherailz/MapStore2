@@ -9,7 +9,7 @@
 import { test as base, expect } from '@playwright/test';
 import { supports } from './adapter.js';
 import { createGeoStoreClient, uniqueName } from './api/geostore.js';
-import { hasFeature } from './config.js';
+import { getIdentity, hasFeature } from './config.js';
 import { contextPayload } from './helpers/content.js';
 
 /**
@@ -18,7 +18,7 @@ import { contextPayload } from './helpers/content.js';
  * @property {(overrides?: object) => Promise<object>} dashboard
  * @property {(overrides?: object) => Promise<object>} geostory
  * @property {(overrides?: object) => Promise<object>} context
- * @property {(overrides?: object) => Promise<object>} user
+ * @property {(overrides?: object) => Promise<object>} user `{ id, name, password, role }`
  * @property {(overrides?: object) => Promise<object>} group
  * @property {(overrides?: object) => Promise<object>} tag
  * @property {(resource: object, options?: object) => Promise<object>} thumbnail attach a generated thumbnail
@@ -154,7 +154,20 @@ const test = base.extend({
                 return resource;
             },
 
-            user: async(overrides = {}) => {
+            /**
+             * Creates a user. With `reuse`, the test only needs a user other than the
+             * administrator, not a new account: where accounts are not created
+             * (`accounts` unsupported) the configured standard user (MS_USER_STANDARD) is
+             * returned instead, without an id. A test that changes or removes the user
+             * never passes `reuse`.
+             */
+            user: async({ reuse = false, ...overrides } = {}) => {
+                if (reuse && !supports('accounts')) {
+                    const standardUser = getIdentity('standardUser');
+                    base.skip(!standardUser, 'No standard user configured (MS_USER_STANDARD)');
+
+                    return { name: standardUser.username, password: standardUser.password, role: 'USER' };
+                }
                 base.skip(!supports('accounts'), 'Users are not created in GeoStore here');
                 const name = overrides.name ?? uniqueName(bundle, 'user');
                 const user = await api.createUser({

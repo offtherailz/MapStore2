@@ -1,11 +1,13 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { config } from './config.js';
 import { createGeoStoreClient } from './api/geostore.js';
-import { login, logout } from './helpers/auth.js';
-import { openAppTarget, resolveAppUrl, moveAwayFromTooltips } from './helpers/navigation.js';
+import { login, logout, openAccountTool } from './helpers/auth.js';
+import { supports } from './adapter.js';
+import { homeUrlPattern, openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
 import { openDashboard } from './helpers/dashboard.js';
 import { openGeostory } from './helpers/geostory.js';
 import { mapConfig, openMapViewer } from './helpers/map.js';
+import { servedLocalConfig } from './helpers/localConfig.js';
 import { DETAILS, editDetails, saveDetails, openCardDetails, openViewerDetails, editOpenDetails, saveFromViewer } from './helpers/details.js';
 
 /** Searches the homepage grid by name and returns the card of the resource. */
@@ -73,12 +75,6 @@ const PNG_FILE = {
     mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 };
-
-/** Opens one of the account managers from the user menu. */
-async function openManager(page, item) {
-    await page.locator('button.dropdown-toggle.btn-success').click();
-    await page.locator('.dropdown-menu li').filter({ hasText: item }).first().click();
-}
 
 /** Input that follows a field label, for forms whose labels are not bound to inputs. */
 function fieldAfterLabel(page, label) {
@@ -184,9 +180,8 @@ test.describe('Homepage', () => {
         const dashboard = await data.dashboard({ name: `${prefix}_dashboard` });
         const story = await data.geostory({ name: `${prefix}_geostory` });
         const context = await data.context({ name: `${prefix}_context` });
-        const password = 'E2ePassword!1';
-        const owner = await data.user({ password });
-        const ownerApi = await createGeoStoreClient({ username: owner.name, password });
+        const owner = await data.user({ password: 'E2ePassword!1', reuse: true });
+        const ownerApi = await createGeoStoreClient({ username: owner.name, password: owner.password });
         const others = await ownerApi.createResource({ name: `${prefix}_others`, category: 'MAP', data: mapConfig([]) });
         await ownerApi.dispose();
         data.track(others);
@@ -276,8 +271,7 @@ test.describe('Homepage', () => {
     });
 
     test('The Favorites filter lists only the resources the user bookmarked', fromScenario('Homepage — Filter Resource by Favorites'), async({ page, data }) => {
-        const password = 'E2ePassword!1';
-        const user = await data.user({ password });
+        const user = await data.user({ password: 'E2ePassword!1', reuse: true });
         const base = data.name('favorite');
         const favorite = await data.map({ name: `${base}_a` });
         const other = await data.map({ name: `${base}_b` });
@@ -286,7 +280,7 @@ test.describe('Homepage', () => {
         const favorites = page.getByLabel('Favorites', { exact: true });
 
         await test.step('Login as a user: both public maps are listed', async() => {
-            await login(page, user.name, password);
+            await login(page, user.name, user.password);
             await searchHome(page, base);
             await expect(resultCount(page, 2)).toBeVisible({ timeout: 15000 });
         });
@@ -419,7 +413,7 @@ test.describe('Homepage', () => {
         const map = await data.map();
 
         await login(page);
-        await openManager(page, 'Manage Tags');
+        await openAccountTool(page, 'Manage Tags', '#/manager/tagsmanager');
 
         await test.step('Create the tag', async() => {
             await page.getByRole('button', { name: 'New tag' }).click();
@@ -484,7 +478,7 @@ test.describe('Homepage', () => {
         const map = await data.map();
 
         await login(page);
-        await openManager(page, 'Manage IP Ranges');
+        await openAccountTool(page, 'Manage IP Ranges', '#/manager/ipmanager');
 
         await test.step('Create the IP range', async() => {
             await page.getByRole('button', { name: 'New IP range' }).click();
@@ -523,6 +517,7 @@ test.describe('Homepage', () => {
     });
 
     test('The About panel opens from the right of the top bar of every page', fromScenario('Homepage — About in Brand Navbar (@GH-10897)'), async({ page, data }) => {
+        test.skip(!supports('about'), 'No About panel here');
         const map = await data.map();
         const dashboard = await data.dashboard();
         const story = await data.geostory();
@@ -563,7 +558,7 @@ test.describe('Homepage', () => {
         async function backToHomepage() {
             await moveAwayFromTooltips(page);
             await navbar.locator('button:has(.glyphicon-home)').click();
-            await expect(page).toHaveURL(/#\/$/);
+            await expect(page).toHaveURL(homeUrlPattern());
             await expect(aboutButton).toBeVisible();
         }
 
@@ -594,6 +589,7 @@ test.describe('Homepage', () => {
     });
 
     test('The language selector lists the configured languages and translates the interface', fromScenario('Homepage — Set Language'), async({ page, data }) => {
+        test.skip(!supports('languageSelector'), 'No language selector here');
         const map = await data.map();
         const dashboard = await data.dashboard();
         const story = await data.geostory();
@@ -601,7 +597,7 @@ test.describe('Homepage', () => {
             await data.publish(resource);
         }
         const selector = page.locator('#mapstore-langselector');
-        const served = await (await page.request.get(new URL('configs/localConfig.json', resolveAppUrl('#/')).href)).json();
+        const served = await servedLocalConfig(page);
         const languages = Object.values(served.initialState.defaultState.locales.supportedLocales).map(({ description }) => description);
         expect(languages).toContain('Italiano');
 
@@ -656,6 +652,7 @@ test.describe('Homepage', () => {
     });
 
     test('The fixed footer links to the documentation and hides in the viewers', fromScenario('Homepage — Footer (@GH-10785)'), async({ page, data }) => {
+        test.skip(!supports('productFooter'), 'No MapStore footer here');
         const map = await data.map();
         const footer = page.getByRole('contentinfo');
         // The linked sites are outside the stack: the new page gets a stub answer instead.

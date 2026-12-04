@@ -3,6 +3,7 @@ import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { saveFromViewer } from './helpers/details.js';
+import { switchLanguage, ITALIAN } from './helpers/language.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
 
@@ -85,13 +86,6 @@ async function localize(page, input, translations) {
     }
     await popup.getByRole('button', { name: 'Close' }).click();
     await expect(popup).toHaveCount(0);
-}
-
-/** Switches the language of the application from the selector of the top bar. */
-async function changeLanguage(page, language) {
-    await page.locator('#mapstore-langselector').click();
-    await page.getByRole('menuitem').filter({ has: page.locator(`img[alt="${language}"]`) }).click();
-    await expect(page.locator('#mapstore-langselector img')).toHaveAttribute('alt', language);
 }
 
 describeIfFeature('geoserverIntegration', 'Filter layer', () => {
@@ -185,8 +179,9 @@ describeIfFeature('geoserverIntegration', 'Filter layer', () => {
             await page.locator('#toc-query-close-button').click();
         });
 
-        await test.step('Change the language: the attribute is listed by its alias in the new language', async() => {
-            await changeLanguage(page, 'Italiano');
+        await test.step('Save the map and change the language: the attribute is listed by its alias in the new language', async() => {
+            await saveFromViewer(page);
+            await switchLanguage(page, ITALIAN);
             await openFilter(page);
             // The condition left unapplied is gone: a new one is added, from the first group of the attribute filter.
             await page.locator('#query-form-panel button:has(.glyphicon-plus)').first().click();

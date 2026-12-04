@@ -1,7 +1,7 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
-import { openAppTarget, openDropdown } from './helpers/navigation.js';
+import { moveAwayFromTooltips, openAppTarget, openDropdown } from './helpers/navigation.js';
 import {
     fixtureLayer,
     fixtureTableLayer,
@@ -476,6 +476,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
                 await expect(page.getByRole('checkbox', { name: 'notes' })).toHaveCount(0);
                 await page.locator('.ms-brand-navbar button:has(.glyphicon-floppy-disk)').first().click();
                 await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
+                await moveAwayFromTooltips(page);
             });
 
             await test.step('Open the table again: the hidden column is not shown and the resized one keeps its size', async() => {

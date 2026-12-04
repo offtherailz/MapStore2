@@ -152,6 +152,7 @@ E2E_ENV_FILE=.env.customer-acme npx @mapstore/e2e-test-runner --suites auth
 | `MS_PASSWORD_STANDARD` | Password for `MS_USER_STANDARD` |
 | `E2E_ADAPTER` | Module of a project built on MapStore that replaces sign in, the authentication of the API clients and adds its own setup, see [Projects built on MapStore](#projects-built-on-mapstore) |
 | `E2E_HOME_HASH` | Hash of the home page when it is not `#/` (for example `#/home`) |
+| `E2E_VIEWPORT` | Window size, `<width>x<height>` (default `1280x720`). The suites expect the map of MapStore in that window, 1280x638 px: a project with a taller header adds its height |
 | `E2E_KNOWN_ISSUES` | Comma-separated defects the version under test is known to have (`KNOWN_ISSUES` in `tests/config.js`): their tests are expected to fail |
 | `E2E_REPORTS_DIR` | Folder of the reports (default `reports`), to keep the ones of several runs apart |
 | `E2E_KEEP_FIXTURES` | Skips the removal of the `E2E_*` fixtures at startup, when another run is using the same instance |
@@ -356,11 +357,33 @@ them. It keeps a small folder with:
   any of `login(page, username, password)`, `logout(page)`, `ensureSignedIn(page)`,
   `apiContextOptions({ username, password, baseURL })` (options of the Playwright request
   context of the API clients, in place of Basic authentication), `beforeSetup()` and
-  `afterSetup()` (run around the global setup), and `unsupported`, the list of what the
-  project does not have (`accounts`: users and groups created in GeoStore; `loginForm`: the
-  MapStore login dialog), whose tests are skipped;
+  `afterSetup()` (run around the global setup), `expectLoginRequired(page, open)` (calls
+  `open`, which opens a resource the visitor cannot read, and checks how the project asks
+  to sign in, e.g. a redirection to its login page) and `unsupported`, the list of what
+  the project does not have (see below);
 - its own suites manifest and specs for what only the project has, importing `test`,
   `expect` and `fromScenario` from `tests/fixtures.js` of the runner.
+
+A test that needs something listed in `unsupported` is skipped; when only one of its steps
+needs it, that step is skipped and the rest of the test runs. The names, documented in
+`tests/adapter.js`:
+
+| Capability | What the project lacks | Effect |
+| --- | --- | --- |
+| `accounts` | Users and groups created in GeoStore (e.g. they belong to a directory) | The tests that create, change or remove them are skipped. A test that only needs a user other than the administrator signs in as `MS_USER_STANDARD` |
+| `loginForm` | The MapStore login dialog | A visitor without access is checked with `expectLoginRequired` of the adapter |
+| `accountMenu` | The MapStore account menu of the top bar (`#mapstore-login-menu`) | The tools of the administrator (tags, IP ranges...) are opened by their route |
+| `languageSelector` | The language selector of the top bar | The language is chosen with the `locale` parameter of the URL; the test of the selector is skipped |
+| `about` | The About button and panel | Skipped where the About panel is checked |
+| `productFooter` | The MapStore footer of the homepage | Footer test skipped |
+| `anonymousDetails` | The properties panel of a resource for anonymous visitors | Skipped where an anonymous visitor opens it |
+| `mapViews` | The Map Views tool | Map views suite skipped |
+| `dashboardSpatialFilter` | The area filter of the dashboard widgets | Area filter tests skipped |
+
+Expectations that depend on how a plugin is configured (the projections of the CRS
+selector, the zoom of the catalog to an added layer, the fixed scales of the print tool)
+are read from the `localConfig.json` the instance serves (`servedPluginCfg` in
+`tests/helpers/localConfig.js`), so they hold for the project configuration too.
 
 ```bash
 # every active suite of the runner, except the ones that do not apply to the project

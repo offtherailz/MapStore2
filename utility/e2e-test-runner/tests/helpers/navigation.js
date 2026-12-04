@@ -8,6 +8,20 @@ function homeTarget(target) {
     return target === '#/' || target === '#' ? HOME_HASH : target;
 }
 
+/** Text matched literally inside a regular expression. */
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * URL of the home page, with or without the query of its search and filters.
+ *
+ * @returns {RegExp}
+ */
+function homeUrlPattern() {
+    return new RegExp(`${escapeRegExp(HOME_HASH)}(\\?.*)?$`);
+}
+
 function normalizeBase(baseURL) {
     const base = new URL(baseURL);
 
@@ -74,4 +88,4 @@ async function openDropdown(toggle, entry) {
     }).toPass({ timeout: 15000 });
 }
 
-export { resolveAppUrl, openAppTarget, moveAwayFromTooltips, openDropdown };
+export { resolveAppUrl, homeUrlPattern, escapeRegExp, openAppTarget, moveAwayFromTooltips, openDropdown };

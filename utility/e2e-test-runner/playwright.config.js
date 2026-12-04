@@ -9,6 +9,13 @@ const { envFile, envName } = loadE2EEnv();
 const baseURL = process.env.BASE_URL ?? 'http://localhost:8081/';
 // Reports of a run; E2E_REPORTS_DIR keeps the ones of several runs apart.
 const reports = path.resolve(process.cwd(), process.env.E2E_REPORTS_DIR ?? 'reports');
+// Window size, `<width>x<height>`. The suites place the map and pick pixels for a map of
+// 1280x638 px, the one of MapStore in a 1280x720 window: a project with a taller header
+// gives the window the height of that header more.
+const [width, height] = (process.env.E2E_VIEWPORT ?? '1280x720').split('x').map(Number);
+if (!(width > 0 && height > 0)) {
+    throw new Error(`E2E_VIEWPORT must be <width>x<height>, not "${process.env.E2E_VIEWPORT}"`);
+}
 
 export default defineConfig({
     testDir: path.join(__dirname, 'tests'),
@@ -43,7 +50,7 @@ export default defineConfig({
     projects: [
         {
             name: 'chromium',
-            use: { ...devices['Desktop Chrome'] }
+            use: { ...devices['Desktop Chrome'], viewport: { width, height } }
         }
     ]
 });

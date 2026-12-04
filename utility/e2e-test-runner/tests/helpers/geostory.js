@@ -53,19 +53,6 @@ async function openGeostory(page, id) {
     await expect(page.getByText('This story is empty').or(page.locator('.ms-section')).first()).toBeVisible({ timeout: 30000 });
 }
 
-/**
- * Opens a story the current visitor cannot read and checks the error it gets.
- *
- * @param {number} status HTTP status of the data of the story
- * @param {string} message message of the error notification
- */
-async function expectGeostoryDenied(page, id, status, message) {
-    const response = await navigateToStory(page, id);
-    expect(response.status(), `status of the data of story ${id}`).toBe(status);
-    await expect(errors(page)).toHaveText([new RegExp(`Error\\s*${message}`)], { timeout: 20000 });
-    await expect(page.locator('.ms-section')).toHaveCount(0);
-}
-
 /** Switches a story opened with openGeostory from view mode to edit mode. */
 async function enterEditMode(page) {
     await page.locator('button:has(.glyphicon-pencil)').first().click();
@@ -102,4 +89,4 @@ async function saveGeostory(page) {
     await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
 }
 
-export { openGeostory, expectGeostoryDenied, errors, enterEditMode, addSection, saveGeostory };
+export { openGeostory, errors, enterEditMode, addSection, saveGeostory };

@@ -3,6 +3,7 @@ import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { saveFromViewer } from './helpers/details.js';
+import { switchLanguage, ITALIAN } from './helpers/language.js';
 import { mapPixels } from './helpers/pixels.js';
 import { fixtureLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 
@@ -77,13 +78,6 @@ async function localize(page, input, translations) {
     }
     await popup.getByRole('button', { name: 'Close' }).click();
     await expect(popup).toHaveCount(0);
-}
-
-/** Switches the language of the application from the selector of the top bar. */
-async function changeLanguage(page, language) {
-    await page.locator('#mapstore-langselector').click();
-    await page.getByRole('menuitem').filter({ has: page.locator(`img[alt="${language}"]`) }).click();
-    await expect(page.locator('#mapstore-langselector img')).toHaveAttribute('alt', language);
 }
 
 /** Exports the open map in the MapStore format, from the export tool of the side bar. */
@@ -318,8 +312,13 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
             await closeSettings(page);
         });
 
-        await test.step('Change the language: the attribute table shows the alias of the new language', async() => {
-            await changeLanguage(page, 'Italiano');
+        await test.step('Open the saved map and change the language: the attribute table shows the alias of the new language', async() => {
+            // The imported map has unsaved changes: leaving it by its route asks for a confirmation, a new load does not.
+            await page.goto('about:blank');
+            await openMapViewer(page, map.id);
+            await switchLanguage(page, ITALIAN);
+            await openLayersDrawer(page);
+            await selectLayerNode(page);
             await openTable();
             expect(await headers()).toEqual(['E2E id', 'E2E name', 'E2E tipo', 'E2E people']);
         });
@@ -343,8 +342,9 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
             await expect.poll(titles).toEqual(['E2E cities']);
         });
 
-        await test.step('Change the language: the title of the layer follows', async() => {
-            await changeLanguage(page, 'Italiano');
+        await test.step('Save the map and change the language: the title of the layer follows', async() => {
+            await saveFromViewer(page);
+            await switchLanguage(page, ITALIAN);
             await openLayersDrawer(page);
             await expect.poll(titles).toEqual(['E2E città']);
         });

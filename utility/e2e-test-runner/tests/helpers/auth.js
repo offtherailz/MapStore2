@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { config } from '../config.js';
 import { adapter, supports } from '../adapter.js';
-import { openAppTarget, openDropdown } from './navigation.js';
+import { escapeRegExp, homeUrlPattern, openAppTarget, openDropdown } from './navigation.js';
 
 /** The account menu toggle turns green (btn-success) only while a user is signed in. */
 const ACCOUNT_MENU = 'button.dropdown-toggle.btn-success';
@@ -101,6 +101,39 @@ async function closeLoginDialog(page) {
 }
 
 /**
+ * Opens a resource the visitor cannot read: GeoStore refuses the first read of the resource
+ * and the visitor is asked to sign in.
+ *
+ * MapStore opens its login dialog; `onLoginDialog` checks what the page shows with it, then
+ * the dialog is closed and MapStore goes back to the homepage. A project that signs in
+ * elsewhere (`loginForm` unsupported) checks how it asks in its adapter,
+ * `expectLoginRequired(page, open)`.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {number} id resource id
+ * @param {() => Promise<void>} open opens the resource
+ * @param {() => Promise<void>} [onLoginDialog]
+ */
+async function expectAccessDenied(page, id, open, onLoginDialog = async() => {}) {
+    test.skip(!supports('loginForm') && !adapter.expectLoginRequired, 'The adapter does not tell how a visitor is asked to sign in');
+    const read = new RegExp(`/rest/geostore/(data|resources/resource|extjs/resource)/${id}([/?]|$)`);
+    const firstRead = page.waitForResponse((response) => read.test(response.url()));
+
+    if (supports('loginForm')) {
+        // The modal and its content are both dialogs holding the heading.
+        const dialog = page.locator('[role="dialog"]').filter({ has: page.getByRole('heading', { name: 'Login' }) }).last();
+        await open();
+        await expect(dialog).toBeVisible({ timeout: 20000 });
+        await onLoginDialog();
+        await closeLoginDialog(page);
+        await expect(page).toHaveURL(homeUrlPattern(), { timeout: 20000 });
+    } else {
+        await adapter.expectLoginRequired(page, open);
+    }
+    expect((await firstRead).status(), `status of the first read of resource ${id}`).toBe(403);
+}
+
+/**
  * Opens the menu of the signed in user and returns it. Its header is the user name.
  *
  * @param {import('@playwright/test').Page} page
@@ -134,6 +167,24 @@ async function readAccountInfo(page) {
     return info;
 }
 
+/**
+ * Opens a tool of the administrator from the account menu. Without the account menu
+ * (`accountMenu` unsupported) its page is opened by its route.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} entry label of the entry of the account menu, e.g. `Manage Tags`
+ * @param {string} route hash of the page the entry opens, e.g. `#/manager/tagsmanager`
+ */
+async function openAccountTool(page, entry, route) {
+    if (supports('accountMenu')) {
+        await page.locator(ACCOUNT_MENU).click();
+        await page.locator('.dropdown-menu li').filter({ hasText: entry }).first().click();
+    } else {
+        await openAppTarget(page, route);
+    }
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(route)}$`), { timeout: 20000 });
+}
+
 // A project adapter replaces the functions it signs in and out with, see adapter.js.
 const login = adapter.login ?? formLogin;
 const logout = adapter.logout ?? menuLogout;
@@ -162,6 +213,8 @@ export {
     login,
     logout,
     closeLoginDialog,
+    expectAccessDenied,
+    openAccountTool,
     ensureSignedIn,
     formLogin,
     loginRejected,

@@ -6,6 +6,7 @@ import { login } from './helpers/auth.js';
 import { fixtureLayer, mapConfig, openMapViewer } from './helpers/map.js';
 import { annotationLayer, viewerContextPayload } from './helpers/content.js';
 import { openAppTarget } from './helpers/navigation.js';
+import { servedLocalConfig, servedPluginCfg } from './helpers/localConfig.js';
 import { squareAnnotation, editAnnotations, applyAndSave, savedAnnotations } from './helpers/annotations.js';
 
 // The print service runs inside the MapStore container and downloads the layers itself:
@@ -60,6 +61,24 @@ async function printPdf(page) {
     await expect(page.getByText('Failed to load PDF file')).toHaveCount(0);
 
     return { spec, pdf };
+}
+
+/**
+ * Scale the print tool sends for a view at `scale`: that scale, or with fixed scales
+ * (`useFixedScales` of the Print plugin) the closest one of the print service.
+ *
+ * @returns {Promise<(scale: number) => number>}
+ */
+async function printedScale(page) {
+    const { useFixedScales } = await servedPluginCfg(page, 'Print');
+    if (!useFixedScales) {
+        return (scale) => scale;
+    }
+    const info = await page.request.get((await servedLocalConfig(page)).printUrl);
+    expect(info.ok(), 'capabilities of the print service').toBe(true);
+    const scales = (await info.json()).scales.map(({ value }) => Number(value));
+
+    return (scale) => scales.reduce((closest, value) => Math.abs(value - scale) < Math.abs(closest - scale) ? value : closest);
 }
 
 /** Leaves the preview for the print settings. */
@@ -174,6 +193,7 @@ describeIfFeature('printing', 'Printing', () => {
         const layer = fixtureLayer({ url: INTERNAL_WMS, search: undefined });
         const background = { ...layer, id: 'e2e_background', title: 'E2E background', group: 'background' };
         const map = await data.map({ data: mapConfig([background, layer]) });
+        const printed = await printedScale(page);
         let panel;
 
         await test.step('Open the map and the print tool', async() => {
@@ -196,7 +216,7 @@ describeIfFeature('printing', 'Printing', () => {
                 const { spec } = await print(page);
                 await backToSettings(page);
                 // One zoom level in: half the scale of the map (18489334.71).
-                expect(Math.round(spec.pages[0].scale)).toBe(9244667);
+                expect(Math.round(spec.pages[0].scale)).toBe(printed(9244667));
             }).toPass({ timeout: 20000 });
         });
 
@@ -212,7 +232,7 @@ describeIfFeature('printing', 'Printing', () => {
             const { spec, pdf } = await printPdf(page);
             expect(spec.layout).toBe('A4_no_legend');
             expect(spec.mapTitle).toBe('E2E printout');
-            expect(Math.round(spec.pages[0].scale)).toBe(MAP_SCALE);
+            expect(Math.round(spec.pages[0].scale)).toBe(printed(MAP_SCALE));
             // The print service turns the map the other way round than the preview.
             expect(spec.pages[0].rotation).toBe(-45);
             await expect(previewText(page)).toContainText('E2E printout');

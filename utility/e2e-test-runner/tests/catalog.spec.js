@@ -4,6 +4,7 @@ import { login, logout } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
 import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE, mapConfig, openMapViewer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
+import { servedPluginCfg } from './helpers/localConfig.js';
 import { findShapes } from './helpers/pixels.js';
 
 /** Layers published by profiles/geoserver/seed-geoserver.sh in the e2e workspace (WMS). */
@@ -137,6 +138,8 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         const addToMap = catalog.getByRole('button', { name: /^Add To Map/ });
         const tocLayers = page.locator('.ms-node-layer');
         const record = (name) => cards.filter({ has: page.getByText(name, { exact: true }) });
+        // The catalog zooms to an added layer unless its configuration turns it off.
+        const { zoomToLayer = true } = await servedPluginCfg(page, 'Catalog');
 
         await test.step('The default service lists its layers', async() => {
             await expect(catalog.locator('.Select-value-label').first()).toHaveText(SERVICES.wms);
@@ -146,13 +149,13 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
             await expect(record('e2e:e2e_events')).toHaveCount(1);
         });
 
-        await test.step('Click on + of a card: the layer is added and the map zooms to it', async() => {
+        await test.step(`Click on + of a card: the layer is added${zoomToLayer ? ' and the map zooms to it' : ', the view stays'}`, async() => {
             await expect(footerScale(page)).toHaveText('1 : 18489335');
             await record(FIXTURE_LAYER_NAME).locator('button:has(.glyphicon-plus)').click();
             await expect(tocLayers.filter({ hasText: FIXTURE_LAYER_TITLE })).toBeVisible({ timeout: 15000 });
             await expect(tocLayers).toHaveCount(1);
             // Zoom level 7 frames the extent of the fixture cities.
-            await expect(footerScale(page)).toHaveText('1 : 4622334');
+            await expect(footerScale(page)).toHaveText(zoomToLayer ? '1 : 4622334' : '1 : 18489335');
         });
 
         await test.step('Search a layer name: only that layer is listed', async() => {
@@ -451,8 +454,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         const payload = await viewerContextPayload(page, { cfg: { Catalog: { editingAllowedRoles: ['ADMIN'] } } });
         const context = await data.context({ data: payload });
         await data.publish(context);
-        const password = 'E2ePassword!1';
-        const user = await data.user({ password });
+        const user = await data.user({ password: 'E2ePassword!1', reuse: true });
         const serviceButtons = page.locator('.ms-catalog-service-btn');
 
         async function openContextCatalog() {
@@ -468,7 +470,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await openContextCatalog();
         await expect(serviceButtons).toHaveCount(0);
 
-        await login(page, user.name, password);
+        await login(page, user.name, user.password);
         await openContextCatalog();
         await expect(serviceButtons).toHaveCount(0);
     });

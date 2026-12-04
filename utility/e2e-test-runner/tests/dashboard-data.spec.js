@@ -2,6 +2,7 @@ import { inflateRawSync } from 'zlib';
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
+import { supports } from './adapter.js';
 import { fixtureLayer, mapConfig, FIXTURE_FEATURES, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 import { openDashboard, addWidget, wizardNext, saveWidget, selectComboByLabel, chooseChartType, pickFixtureLayer } from './helpers/dashboard.js';
 import { findShapes } from './helpers/pixels.js';
@@ -161,6 +162,7 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget data', () => {
     });
 
     test('A counter is filtered by an area drawn in its builder', fromScenario('Dashboard/Widget — Filtering capabilities for widgets'), async({ page, data }) => {
+        test.skip(!supports('dashboardSpatialFilter'), 'No area filter in the widgets here');
         const dashboard = await data.dashboard();
 
         await openDashboard(page, dashboard.id);
@@ -196,6 +198,7 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget data', () => {
     });
 
     test('A bar chart is filtered by an area drawn in its builder', fromScenario('Dashboard/Widget — Filtering capabilities for widgets'), async({ page, data }) => {
+        test.skip(!supports('dashboardSpatialFilter'), 'No area filter in the widgets here');
         const dashboard = await data.dashboard();
         const plot = page.locator('.js-plotly-plot').last();
 
@@ -238,6 +241,7 @@ describeIfFeature('geoserverIntegration', 'Dashboard widget data', () => {
     });
 
     test('A table is filtered by an area drawn in its builder', fromScenario('Dashboard/Widget — Filtering capabilities for widgets'), async({ page, data }) => {
+        test.skip(!supports('dashboardSpatialFilter'), 'No area filter in the widgets here');
         const dashboard = await data.dashboard();
 
         await openDashboard(page, dashboard.id);

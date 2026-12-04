@@ -63,7 +63,7 @@ const LAYER_CONTEXT_ENTRIES = ['Zoom to selected layer extent', 'Remove selected
 /** Colour of the cities that are not a capital in the `e2e_points_by_category` style. */
 const CITY = '#2b83ba';
 
-/** Zoom of the saved view, over America, and the one that fits the fixture cities in the 1280x720 page. */
+/** Zoom of the saved view, over America, and the one that fits the fixture cities in a map of 1280x638 px (see E2E_VIEWPORT). */
 const FAR_ZOOM = 4;
 const LAYER_EXTENT_ZOOM = 7;
 

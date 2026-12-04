@@ -1,6 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { config, hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
+import { supports } from './adapter.js';
 import { openMapViewer, fixtureLayer, fixtureTableLayer } from './helpers/map.js';
 
 /** Map centred on central Italy, with a background on the local GeoServer to look at. */
@@ -33,6 +34,8 @@ function canvasImage(page) {
 }
 
 test.describe('Map views', () => {
+    test.skip(() => !supports('mapViews'), 'No Map Views here');
+
     test('Views are added, played and edited in 3D', fromScenario('Maps/Options/Map_View — Map View (@GH-8729)'), async({ page, data }) => {
         test.skip(!hasFeature('cesium'), 'Requires feature cesium');
         const map = await data.map({ data: romeMap() });

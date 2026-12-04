@@ -1,6 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { createGeoStoreClient } from './api/geostore.js';
-import { login, logout, closeLoginDialog } from './helpers/auth.js';
+import { login, logout, expectAccessDenied } from './helpers/auth.js';
+import { supports } from './adapter.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { openMapViewer } from './helpers/map.js';
 import {
@@ -48,17 +49,9 @@ function mapDataStatus(page, id) {
         .then((response) => response.status());
 }
 
-/**
- * Opens a map the visitor cannot read: GeoStore refuses its configuration, the viewer asks
- * to log in and, once the login is dismissed, leaves for the homepage without the map.
- */
+/** Opens a map the visitor cannot read: GeoStore refuses its configuration and the visitor is asked to log in. */
 async function expectMapDenied(page, id) {
-    const status = mapDataStatus(page, id);
-    await openAppTarget(page, `#/viewer/${id}`);
-    expect(await status).toBe(403);
-    await closeLoginDialog(page);
-    await expect(page.getByText('Welcome to MapStore')).toBeVisible();
-    await expect(page.locator('.ms-drawer-menu-button')).toHaveCount(0);
+    await expectAccessDenied(page, id, () => openAppTarget(page, `#/viewer/${id}`));
 }
 
 /** Opens a map the visitor can read. */
@@ -148,9 +141,13 @@ test.describe('Map permissions', () => {
             await saveFromViewer(page);
         });
 
-        await test.step('Logout: the anonymous visitor views the map, without its permissions', async() => {
+        await test.step('Logout: the anonymous visitor views the map', async() => {
             await signOut(page);
             await expectMapOpens(page, map.id);
+        });
+
+        await test.step('The properties panel shows the map without its permissions', async(step) => {
+            step.skip(!supports('anonymousDetails'), 'No properties panel for anonymous visitors here');
             await openViewerDetails(page);
             await expect(detailsPanel(page).getByText(map.name).first()).toBeVisible();
             await expect(detailsPanel(page).getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
@@ -266,9 +263,9 @@ test.describe('Map permissions', () => {
         const map = await data.map();
         await data.publish(map);
         await data.details(map, '<p>E2E about text</p>', { everyone: true });
-        const viewer = await data.user({ password: MEMBER_PASSWORD });
+        const viewer = await data.user({ password: MEMBER_PASSWORD, reuse: true });
 
-        await login(page, viewer.name, MEMBER_PASSWORD);
+        await login(page, viewer.name, viewer.password);
         await openMapViewer(page, map.id);
         // Save as stays: GeoStore lets any signed in reader copy the resource (canCopy).
         await expect(page.locator(TOOLBAR.saveAs).first()).toBeVisible();
@@ -282,14 +279,14 @@ test.describe('Map permissions', () => {
     });
 
     test('A standard user shares its own map with everyone', fromScenario('Maps/CreateDelete — Permissions panel and Nav bar for Normal user (@GH-11459 @GH-11436)'), async({ page, data }) => {
-        const owner = await data.user({ password: MEMBER_PASSWORD });
+        const owner = await data.user({ password: MEMBER_PASSWORD, reuse: true });
         // The map belongs to the standard user, so it is created with its credentials.
-        const ownerApi = await createGeoStoreClient({ username: owner.name, password: MEMBER_PASSWORD });
+        const ownerApi = await createGeoStoreClient({ username: owner.name, password: owner.password });
         const map = await ownerApi.createResource({ name: data.name('map'), category: 'MAP', data: { version: 2, map: { center: { x: 11, y: 43, crs: 'EPSG:4326' }, zoom: 5, layers: [] } } });
         data.track(map);
         await ownerApi.dispose();
 
-        await login(page, owner.name, MEMBER_PASSWORD);
+        await login(page, owner.name, owner.password);
         await openMapViewer(page, map.id);
         await openViewerDetails(page);
         await editPermissions(page);
@@ -309,15 +306,18 @@ test.describe('Map permissions', () => {
         await expect(page.locator(TOOLBAR.saveAs)).toHaveCount(0);
         await expect(page.locator(TOOLBAR.save)).toHaveCount(0);
         await expect(page.locator(TOOLBAR.remove)).toHaveCount(0);
-        await openViewerDetails(page);
-        await expect(detailsPanel(page).getByText(map.name).first()).toBeVisible();
-        await expect(detailsPanel(page).getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
-        await expect(detailsPanel(page).locator('button:has(.glyphicon-edit)')).toHaveCount(0);
+        await test.step('The properties panel shows the map without permissions or editing', async(step) => {
+            step.skip(!supports('anonymousDetails'), 'No properties panel for anonymous visitors here');
+            await openViewerDetails(page);
+            await expect(detailsPanel(page).getByText(map.name).first()).toBeVisible();
+            await expect(detailsPanel(page).getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
+            await expect(detailsPanel(page).locator('button:has(.glyphicon-edit)')).toHaveCount(0);
+        });
     });
 
     test('An IP range permission grants access only to matching clients', fromScenario('Maps/CreateDelete — Map Permissions with IP range (@GH-11332)'), async({ page, api, data }) => {
         const map = await data.map();
-        const user = await data.user({ password: MEMBER_PASSWORD });
+        const user = await data.user({ password: MEMBER_PASSWORD, reuse: true });
         // The client network cannot change during the test: a range that no client matches
         // stands for being outside the VPN, one that every client matches for being inside.
         const outside = await createIPRange(api, data, false);
@@ -331,7 +331,7 @@ test.describe('Map permissions', () => {
         await test.step('Outside the range, neither an anonymous visitor nor a user finds the map', async() => {
             await signOut(page);
             await expect(await searchCards(page, map.name)).toHaveCount(0);
-            await login(page, user.name, MEMBER_PASSWORD);
+            await login(page, user.name, user.password);
             await expect(await searchCards(page, map.name)).toHaveCount(0);
         });
 
@@ -343,7 +343,7 @@ test.describe('Map permissions', () => {
 
         await test.step('Inside the range, both the user and the anonymous visitor find it', async() => {
             await signOut(page);
-            await login(page, user.name, MEMBER_PASSWORD);
+            await login(page, user.name, user.password);
             await expect(await searchCards(page, map.name)).toHaveCount(1);
             await signOut(page);
             await expect(await searchCards(page, map.name)).toHaveCount(1);

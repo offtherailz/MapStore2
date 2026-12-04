@@ -48,21 +48,15 @@ async function startMapWidget(page, mapName) {
     await expect(page.getByText('Configure map options')).toBeVisible({ timeout: 20000 });
 }
 
-/** The plus button of the builder toolbar, between the dashboard and the side bar. */
+/**
+ * The plus button in the header of the widget builder: it opens the catalog of the map
+ * of the widget, then adds the layer selected there.
+ */
 async function builderToolbarPlus(page) {
-    let found;
-    await expect.poll(async() => {
-        for (const button of await page.locator('button:has(.glyphicon-plus)').filter({ visible: true }).all()) {
-            const box = await button.boundingBox();
-            if (box && box.x > 700 && box.x < 1200 && box.y < 150) {
-                found = button;
-                return true;
-            }
-        }
-        return false;
-    }, { timeout: 15000 }).toBe(true);
+    const plus = page.locator('.widgets-builder-header button:has(.glyphicon-plus)').filter({ visible: true });
+    await expect(plus).toHaveCount(1, { timeout: 15000 });
 
-    return found;
+    return plus;
 }
 
 const mapCard = (page) => page.locator('.mapstore-widget-card').filter({ has: page.locator('.ol-viewport') }).first();

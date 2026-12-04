@@ -24,12 +24,15 @@ function backgroundLayer(id, title, visibility, overrides = {}) {
 
 /**
  * Serves `configs/new.json`, the configuration of a new map, with two backgrounds of the
- * local GeoServer in place of the default remote ones (OSM, Sentinel...).
+ * local GeoServer in place of the default remote ones (OSM, Sentinel...), and the view of
+ * the MapStore one, where the fixture cities are all in sight.
  */
 async function routeNewMapBackgrounds(page) {
     await page.route('**/configs/new.json*', async(route) => {
         const response = await route.fetch();
         const config = await response.json();
+        config.map.center = { x: 1250000, y: 5370000, crs: 'EPSG:900913' };
+        config.map.zoom = 5;
         config.map.layers = [
             backgroundLayer('e2e_background_one', BACKGROUNDS[0], true),
             backgroundLayer('e2e_background_two', BACKGROUNDS[1], false, { style: 'e2e:e2e_points_by_category' }),

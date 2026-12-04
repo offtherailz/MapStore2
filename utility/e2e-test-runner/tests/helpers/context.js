@@ -6,7 +6,7 @@
  */
 
 import { expect } from '@playwright/test';
-import { openAppTarget, moveAwayFromTooltips } from './navigation.js';
+import { homeUrlPattern, openAppTarget, moveAwayFromTooltips } from './navigation.js';
 import { ensureSignedIn } from './auth.js';
 
 const CREATOR = '#page-context-creator';
@@ -82,7 +82,7 @@ async function editContext(page, card) {
 async function saveContext(page) {
     await page.locator(CREATOR).getByRole('button', { name: /^save$/i }).click();
     await expect(page.getByText('Saved successfully')).toBeVisible({ timeout: 20000 });
-    await expect(page).toHaveURL(/#\/(\?.*)?$/, { timeout: 20000 });
+    await expect(page).toHaveURL(homeUrlPattern(), { timeout: 20000 });
 }
 
 /**

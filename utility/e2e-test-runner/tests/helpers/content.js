@@ -4,6 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { servedLocalConfig } from './localConfig.js';
 
 /** Dashboard with one text widget in its main view. */
 function textDashboard(title) {
@@ -100,16 +101,18 @@ function contextPayload({ windowTitle = 'E2E context', layers = [], plugins = []
  * @param {object} options
  * @param {object[]} [options.layers]
  * @param {object} [options.cfg] plugin name -> cfg merged into the cfg of that plugin
- * @param {object[]} [options.plugins] plugins added to the viewer ones
+ * @param {object[]} [options.plugins] plugins added to the viewer ones; one the viewer
+ * already has replaces it
  * @param {string[]} [options.exclude] names of viewer plugins left out
  */
 async function viewerContextPayload(page, { layers = [], cfg = {}, plugins = [], exclude = [] } = {}) {
-    const localConfig = await (await page.request.get('configs/localConfig.json')).json();
+    const localConfig = await servedLocalConfig(page);
     const payload = contextPayload({ layers });
+    const added = plugins.map(({ name }) => name);
     payload.plugins.desktop = [
         ...localConfig.plugins.desktop
             .map((plugin) => typeof plugin === 'string' ? { name: plugin } : plugin)
-            .filter(({ name }) => !exclude.includes(name))
+            .filter(({ name }) => !exclude.includes(name) && !added.includes(name))
             .map((plugin) => cfg[plugin.name] ? { ...plugin, cfg: { ...plugin.cfg, ...cfg[plugin.name] } } : plugin),
         ...plugins
     ];

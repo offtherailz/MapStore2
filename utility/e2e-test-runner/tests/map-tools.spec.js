@@ -1,8 +1,8 @@
 import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
-import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
-import { routeLocalConfig, withPluginCfg } from './helpers/localConfig.js';
+import { homeUrlPattern, moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
+import { routeLocalConfig, withPluginCfg, servedLocalConfig, servedPluginCfg } from './helpers/localConfig.js';
 import {
     FIXTURE_LAYER_TITLE,
     fixtureLayer,
@@ -34,6 +34,26 @@ async function searchCards(page, name) {
     await searched;
 
     return page.locator('.ms-resource-card').filter({ hasText: name });
+}
+
+/**
+ * Projections the CRS selector offers, as configured on the instance: its
+ * `availableProjections`, by default EPSG:4326 and EPSG:3857.
+ */
+async function availableProjections(page) {
+    const { availableProjections: configured } = await servedPluginCfg(page, 'CRSSelector');
+
+    return (configured ?? [{ value: 'EPSG:4326' }, { value: 'EPSG:3857' }]).map(({ value }) => value);
+}
+
+/**
+ * Projections listed by the settings of the CRS selector: the available ones followed by
+ * the other ones defined in `projectionDefs`.
+ */
+async function settingsProjections(page) {
+    const codes = (await servedLocalConfig(page)).projectionDefs?.map(({ code }) => code) ?? [];
+
+    return [...new Set([...await availableProjections(page), ...codes])];
 }
 
 /** Entries of the projection dropdown of the footer, opened and closed again. */
@@ -105,11 +125,13 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
     test('Status bar reports the map projection and lists the available ones', fromScenario('Maps/Footer — CRS selector'), async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
 
+        const available = await availableProjections(page);
+        expect(available).toEqual(expect.arrayContaining(['EPSG:4326', 'EPSG:3857']));
+
         await openMapViewer(page, map.id);
 
         await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:3857');
-        // The default localConfig.json offers these two projections to the administrator.
-        expect(await crsDropdownEntries(page)).toEqual({ texts: ['EPSG:4326', 'EPSG:3857'], starred: ['EPSG:3857'] });
+        expect(await crsDropdownEntries(page)).toEqual({ texts: available, starred: ['EPSG:3857'] });
     });
 
     test('The map projection can be changed from the status bar', fromScenario('Maps/Footer — CRS selector'), async({ page, data }) => {
@@ -135,20 +157,23 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
         const map = await data.map({ data: mapConfig([background, fixtureLayer()]) });
         const panel = page.locator('.ms-crs-projections-list');
         const row = (crs) => panel.locator('.ms-crs-projection-item').filter({ hasText: crs });
+        const available = await availableProjections(page);
+        const others = available.filter((crs) => crs !== 'EPSG:4326');
+        expect(available).toEqual(expect.arrayContaining(['EPSG:4326', 'EPSG:3857']));
 
         await openMapViewer(page, map.id);
 
         await test.step('Click on the settings of the CRS selector: the Available projections panel opens', async() => {
             await page.locator('.ms-crs-settings-button').click();
             await expect(page.getByText('Available projections')).toBeVisible();
-            await expect(panel.locator('.ms-crs-projection-item')).toHaveText([/EPSG:4326/, /EPSG:3857/]);
+            await expect(panel.locator('.ms-crs-projection-item')).toHaveText((await settingsProjections(page)).map((crs) => new RegExp(crs)));
         });
 
         await test.step('Unselect a projection: it leaves the dropdown', async() => {
             await row('EPSG:4326').locator('input[type="checkbox"]').uncheck();
             await expect(row('EPSG:4326')).not.toHaveClass(/\bactive\b/);
             await page.locator('.settings-panel-close').click();
-            expect(await crsDropdownEntries(page)).toEqual({ texts: ['EPSG:3857'], starred: ['EPSG:3857'] });
+            expect(await crsDropdownEntries(page)).toEqual({ texts: others, starred: ['EPSG:3857'] });
         });
 
         await test.step('Select both projections, then the star of one of them: the star marks it', async() => {
@@ -165,7 +190,7 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
 
         await test.step('The starred projection is in the CRS selector, the dropdown lists the selected ones', async() => {
             await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:4326');
-            expect(await crsDropdownEntries(page)).toEqual({ texts: ['EPSG:3857', 'EPSG:4326'], starred: ['EPSG:4326'] });
+            expect(await crsDropdownEntries(page)).toEqual({ texts: [...others, 'EPSG:4326'], starred: ['EPSG:4326'] });
         });
 
         await test.step('Save: the map opens again in the starred projection', async() => {
@@ -175,7 +200,7 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
             await openAppTarget(page, '#/');
             await openMapViewer(page, map.id);
             await expect(page.locator('.ms-crs-select-button')).toHaveText('EPSG:4326');
-            expect(await crsDropdownEntries(page)).toEqual({ texts: ['EPSG:3857', 'EPSG:4326'], starred: ['EPSG:4326'] });
+            expect(await crsDropdownEntries(page)).toEqual({ texts: [...others, 'EPSG:4326'], starred: ['EPSG:4326'] });
         });
     });
 
@@ -268,7 +293,7 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
 
         // A prompt about unsaved changes would hold the viewer open.
         await test.step('The viewer is left for the homepage', async() => {
-            await expect(page).toHaveURL(/#\/$/, { timeout: 20000 });
+            await expect(page).toHaveURL(homeUrlPattern(), { timeout: 20000 });
             await expect(page.getByRole('button', { name: 'Add Resource' })).toBeVisible({ timeout: 20000 });
         });
     });

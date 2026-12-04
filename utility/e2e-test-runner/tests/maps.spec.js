@@ -1,6 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, logout } from './helpers/auth.js';
+import { supports } from './adapter.js';
 import { openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
 import { FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
 
@@ -131,7 +132,8 @@ test.describe('Maps', () => {
             await expectDetailsPanel();
         });
 
-        await test.step('Anonymous visitor of the public map', async() => {
+        await test.step('Anonymous visitor of the public map', async(step) => {
+            step.skip(!supports('anonymousDetails'), 'No properties panel for anonymous visitors here');
             await openAppTarget(page, '#/');
             await logout(page);
             await expectDetailsPanel();

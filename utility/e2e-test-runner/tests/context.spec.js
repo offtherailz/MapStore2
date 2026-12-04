@@ -62,7 +62,8 @@ test.describe('Application contexts', () => {
 
         await test.step('Options > Catalog: add a layer with +, no error', async() => {
             await page.locator(`${CREATOR} button.dropdown-toggle:has(.glyphicon-menu-hamburger)`).last().click();
-            await page.locator(CREATOR).getByText('Catalog', { exact: true }).click();
+            // The entry is found by its glyph: a project can name the catalog otherwise.
+            await page.locator(`${CREATOR} .dropdown-menu :is(a, button):has(.glyphicon-folder-open)`).first().click();
             const catalog = page.locator('.ms-catalog-panel');
             await expect(catalog).toBeVisible({ timeout: 15000 });
             await catalog.getByRole('textbox', { name: 'Search' }).fill('e2e_points');

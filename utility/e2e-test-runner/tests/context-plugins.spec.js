@@ -1,6 +1,7 @@
 import { test, expect, fromScenario } from './fixtures.js';
 import { config, hasFeature } from './config.js';
 import { login, logout, ensureSignedIn } from './helpers/auth.js';
+import { supports } from './adapter.js';
 import { openAppTarget, openDropdown } from './helpers/navigation.js';
 import { contextPayload, viewerContextPayload } from './helpers/content.js';
 import { routeLocalConfig } from './helpers/localConfig.js';
@@ -93,26 +94,35 @@ test.describe('Context plugins', () => {
         await openContext(page, context.name);
         await expect(page.locator('#ms-burger-menu-container')).toBeVisible();
         await expect(page.locator('#home-button')).toBeVisible();
-        await expect(page.locator('#mapstore-login-menu')).toBeVisible();
 
-        // Signed out, the same menu offers the login.
-        await signOut(page);
-        await openContext(page, context.name);
-        await openDropdown(page.locator('#mapstore-login-menu'), page.getByRole('menuitem', { name: 'Login' }));
+        await test.step('The login menu is in the top bar and, signed out, offers the login', async(step) => {
+            step.skip(!supports('accountMenu'), 'No MapStore account menu here');
+            await expect(page.locator('#mapstore-login-menu')).toBeVisible();
+            await signOut(page);
+            await openContext(page, context.name);
+            await openDropdown(page.locator('#mapstore-login-menu'), page.getByRole('menuitem', { name: 'Login' }));
+        });
     });
 
     test('The brand navbar shows the language and properties buttons', fromScenario('Context/Plugins — Properties panel'), async({ page, api, data }) => {
         const context = await test.step('Create a context enabling Brand Navbar, Language and Resource Details', () => createContextInWizard(page, api, data, async() => {
             await enablePlugins(page, ['Brand Navbar']);
-            await activateChildPlugin(page, 'Language');
+            // Without a language selector the Language plugin is not offered.
+            if (supports('languageSelector')) {
+                await activateChildPlugin(page, 'Language');
+            }
             await activateChildPlugin(page, 'Resource Details');
         }));
 
-        await test.step('The context shows the navbar with the language and properties buttons', async() => {
+        await test.step('The context shows the navbar with the properties button', async() => {
             await openContext(page, context.name);
             await expect(page.locator('.ms-brand-navbar')).toBeVisible();
-            await expect(page.locator('.ms-brand-navbar #mapstore-langselector')).toBeVisible();
             await expect(page.locator('.ms-brand-navbar button:has(.glyphicon-details)')).toBeVisible();
+        });
+
+        await test.step('The navbar shows the language button', async(step) => {
+            step.skip(!supports('languageSelector'), 'No language selector here');
+            await expect(page.locator('.ms-brand-navbar #mapstore-langselector')).toBeVisible();
         });
     });
 
@@ -171,16 +181,21 @@ test.describe('Context plugins', () => {
 
         const context = await test.step('Create a context with all the available plugins', () => createContextInWizard(page, api, data, () => enableAllPlugins(page)));
 
+        // A project can name the map catalog otherwise: its menu entry and its search box
+        // are found by their glyph and their panel.
+        const menuEntry = page.locator('a:has(.glyphicon-maps-catalog)').first();
+        const searchBox = page.locator('.map-catalog-panel input').first();
+
         async function openCatalog() {
             await openContext(page, context.name);
             // The menu keeps re-rendering while open: its item never reports as stable and a
             // click can land during a re-render, so the opening is retried.
             await expect(async() => {
-                if (!await page.locator('a').filter({ hasText: 'Map Catalog' }).first().isVisible()) {
+                if (!await menuEntry.isVisible()) {
                     await page.locator('#ms-burger-menu-container').click();
                 }
-                await page.locator('a').filter({ hasText: 'Map Catalog' }).first().click({ force: true, timeout: 2000 });
-                await expect(page.getByPlaceholder('Search maps...')).toBeVisible({ timeout: 2000 });
+                await menuEntry.click({ force: true, timeout: 2000 });
+                await expect(searchBox).toBeVisible({ timeout: 2000 });
             }).toPass({ timeout: 20000 });
         }
 
@@ -189,7 +204,7 @@ test.describe('Context plugins', () => {
         }
 
         async function search(name) {
-            await page.getByPlaceholder('Search maps...').fill(name);
+            await searchBox.fill(name);
             await expect(catalogEntry(name)).toHaveCount(1, { timeout: 15000 });
         }
 
@@ -309,7 +324,7 @@ test.describe('Context plugins', () => {
     });
 
     test('A broken disablePluginIf is reported in the console and a valid one hides a plugin by role', fromScenario('Context/Extension — disablepluginif usage in context'), async({ page, api, data }) => {
-        const user = await data.user({ password: MEMBER_PASSWORD });
+        const user = await data.user({ password: MEMBER_PASSWORD, reuse: true });
         const consoleErrors = [];
         page.on('console', (message) => {
             if (message.type() === 'error') {
@@ -343,7 +358,7 @@ test.describe('Context plugins', () => {
 
         await test.step('A user does not see it', async() => {
             await signOut(page);
-            await login(page, user.name, MEMBER_PASSWORD);
+            await login(page, user.name, user.password);
             await openContext(page, context.name);
             await expect(page.locator('#globeviewswitcher-btn')).toBeVisible();
             await expect(backgroundSelector).toHaveCount(0);
