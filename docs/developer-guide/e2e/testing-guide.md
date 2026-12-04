@@ -145,6 +145,7 @@ E2E_ENV_FILE=.env.customer-acme npx @mapstore/e2e-test-runner --suites auth
 | Variable | Purpose |
 | --- | --- |
 | `E2E_FEATURES` | Comma-separated feature list (for example `oidc,ldap,geoserverIntegration`), see `KNOWN_FEATURES` in `tests/config.js` |
+| `E2E_EXTRA_FEATURES` | Features added to `E2E_FEATURES`, for what only a version has (for example `vectorAttributeTable`) without repeating the features of the environment |
 | `E2E_SERVICES_JSON` | JSON map of third-party service endpoints |
 | `E2E_RESOURCES_JSON` | JSON map of environment-specific resources |
 | `E2E_IDENTITIES_JSON` | JSON map of named identities, for example `{"ldapUser":{"username":"ldapuser","password":"…","role":"USER"}}` |
@@ -155,6 +156,11 @@ E2E_ENV_FILE=.env.customer-acme npx @mapstore/e2e-test-runner --suites auth
 | `E2E_VIEWPORT` | Window size, `<width>x<height>` (default `1280x720`). The suites expect the map of MapStore in that window, 1280x638 px: a project with a taller header adds its height |
 | `E2E_KNOWN_ISSUES` | Comma-separated defects the version under test is known to have (`KNOWN_ISSUES` in `tests/config.js`): their tests are expected to fail |
 | `E2E_REPORTS_DIR` | Folder of the reports (default `reports`), to keep the ones of several runs apart |
+| `E2E_REPORTERS` | Comma-separated packages of Playwright reporters added to the ones of the runner (for example `allure-playwright,playwright-ctrf-json-reporter`), see [Other reporters](#other-reporters) |
+| `E2E_REPORTER_OPTIONS` | JSON object of options by reporter package, merged over the defaults of the runner |
+| `E2E_RUN_NAME`, `E2E_TARGET_VERSION`, `E2E_RUNNER_REF` | Name of the run, version of the application under test and commit of the suites, kept with the results by the reporters that describe the run |
+| `E2E_SCENARIO_PLANS` | Comma-separated plan files (see [Reviewing a run](#reviewing-a-run-scenario-by-scenario)): the steps of the scenarios a test covers become its description in the reports |
+| `E2E_ISSUES_URL` | Issue tracker of the `@GH-<number>` tags of the scenarios (default: the MapStore2 issues) |
 | `E2E_KEEP_FIXTURES` | Skips the removal of the `E2E_*` fixtures at startup, when another run is using the same instance |
 | `E2E_TRACE`, `E2E_VIDEO` | Playwright `trace` and `video` modes; `on` records every test, to [review a run](#reviewing-a-run-scenario-by-scenario) |
 
@@ -211,10 +217,15 @@ Default suite mapping by Docker profile:
 
 | Docker profile | Suites |
 | --- | --- |
-| `base` | `smoke`, `auth`, `accounts`, `homepage`, `maps`, `geostory`, `context` |
-| `geoserver` | `smoke`, `geoserver`, `catalog`, `map-toc`, `map-tools`, `map-services`, `print`, `url-params`, `dashboard` |
-| `oidc` | `smoke` |
+| `base` | What needs no GeoServer: `smoke`, `auth`, `accounts`, `homepage`, `maps`, permissions, sharing, `geostory`, the `context` suites, `annotations`, `measure`, `import-export`, `map-details`, `map-views`, `search-bar` |
+| `geoserver` | What reads data: `geoserver`, `catalog`, the map tools and services, `print`, the dashboard and widget suites, the layer suites, `timeline`, the GeoStory media and map suites, `map-3d`, and `maps`, `context`, `map-views`, `import-export`, `search-bar` again for their tests that add a layer |
+| `geofence` | `smoke`, `rules-manager` |
+| `oidc` | `smoke`, `oidc` |
 | `ldap` | `smoke`, `ldap` |
+
+The exact lists are `PROFILE_SUITES` in `e2e-docker.sh`. A suite whose tests need
+different features runs in every profile that has one of them: each test is skipped where
+its feature is missing, so check that a new gated test runs in at least one profile.
 
 The suites of the `geoserver` profile read data, so they are gated on the
 `geoserverIntegration` and `geoserverDb` features and are skipped elsewhere. Everything
@@ -233,9 +244,9 @@ container, where `localhost:8082` is not reachable.
 Other behaviours the suites rely on:
 
 - every page starts with the cookie policy accepted, so the banner never covers the UI;
-- the `context` suite builds a minimal extension in memory and uploads it, so it needs a
-  writable datadir (the `base` profile has one; in the `geoserver` profile `datadir/configs`
-  is created by Docker as root to mount the patch file);
+- the `context` suite builds a minimal extension in memory and uploads it, so that test needs
+  a writable datadir, the `extensions` feature (the `base` profile has it; in the `geoserver`
+  profile `datadir/configs` is created by Docker as root to mount the patch file);
 - the global setup uninstalls extensions whose name starts with `E2E`, and removes
   `E2E_*` resources, thumbnails, details, users, groups and tags left by an interrupted run.
 
@@ -671,6 +682,8 @@ After a test run, artifacts are saved under `utility/e2e-test-runner/reports/`:
 | Artifact | Location | When created |
 | --- | --- | --- |
 | HTML report | `reports/html/` | Always |
+| JSON report | `reports/results.json` | Always |
+| JUnit XML report | `reports/junit.xml` | Always |
 | Screenshots | `reports/test-results/` | On failure |
 | Videos | `reports/test-results/` | On first retry |
 | Traces | `reports/test-results/` | On first retry |
@@ -686,6 +699,39 @@ To view a trace file (step-by-step replay of a failed test):
 ```bash
 npx playwright show-trace utility/e2e-test-runner/reports/test-results/<test-name>/trace.zip
 ```
+
+### Other reporters
+
+`E2E_REPORTERS` adds Playwright reporters to the ones above. The runner does not depend on
+them: install their packages where the runner resolves `@playwright/test` (next to it).
+The runner gives them a folder under the reports and, to the ones that describe the run,
+its name, target and versions (`E2E_RUN_NAME`, `BASE_URL`, `E2E_TARGET_VERSION`,
+`E2E_RUNNER_REF`).
+
+| Reporter | Output | Use |
+| --- | --- | --- |
+| `allure-playwright` | `reports/allure-results/` | [Allure Report](https://allurereport.org): one page per test with the steps of its scenario, the steps it executed, video and trace, the issues of its `@GH-<number>` tags; tests grouped by feature and scenario |
+| `playwright-ctrf-json-reporter` | `reports/ctrf-report.json` | [CTRF](https://ctrf.io), a common JSON format: `github-actions-ctrf` writes it in the summary of a GitHub Actions job |
+
+```bash
+npm install --no-save allure-playwright playwright-ctrf-json-reporter allure
+
+E2E_REPORTERS=allure-playwright,playwright-ctrf-json-reporter \
+E2E_RUN_NAME="release check" E2E_TARGET_VERSION=2026.03.00 E2E_VIDEO=on \
+    npm run e2e:docker -- --profiles base --skip-build
+
+# one report of one or more results folders (one per profile)
+npx allure generate --config utility/e2e-test-runner/allurerc.mjs \
+    reports/allure-results --output reports/allure-report
+npx allure open reports/allure-report
+```
+
+Allure adds to `allure-results` at every run: use a new `E2E_REPORTS_DIR`, or remove the
+folder, to keep runs apart. Its report lists the steps of the tests (`test.step`), not the
+single actions, which would show what the tests type. With the results of several profiles
+in one report, give each a `profile` label, which `allurerc.mjs` turns into an environment
+of the report, or a test that runs in two profiles is shown as one test retried:
+`E2E_REPORTER_OPTIONS='{"allure-playwright":{"globalLabels":{"profile":"base"}}}'`.
 
 ---
 
@@ -716,10 +762,10 @@ This repository includes a workflow that starts MapStore in Docker (with Postgre
 - Optional GeoServer profile: `utility/e2e-test-runner/profiles/geoserver/docker-compose.e2e.yml`
 - Optional LDAP and OpenID profiles: `docker/docker-compose.auth.yml` (OpenLDAP and Keycloak with their sample fixtures) plus `utility/e2e-test-runner/profiles/auth/docker-compose.e2e.yml`
 
-The workflow runs automatically every night at midnight UTC (all profiles discovered by the Docker runner). It can also be triggered
+The workflow runs automatically every night (all profiles discovered by the Docker runner). It can also be triggered
 on demand from GitHub Actions > **E2E Docker Profiles** with these inputs:
 
-- `profiles`: optional comma-separated profile list (`base`, `geoserver`, `ldap`); if omitted, the workflow discovers profiles from `utility/e2e-test-runner/e2e-docker.sh --list-profiles`
+- `profiles`: optional comma-separated profile list (`base`, `geoserver`, `geofence`, `oidc`, `ldap`); if omitted, the workflow discovers profiles from `utility/e2e-test-runner/e2e-docker.sh --list-profiles`
 - `ldap_user` / `ldap_password`: credentials used by the LDAP login suite (`MS_USER_STANDARD`, `MS_PASSWORD_STANDARD`)
 
 The workflow runs one job per profile in parallel, and each profile runs the full suite set configured by the Docker runner for that profile.
@@ -745,6 +791,18 @@ Click the Playwright HTML report link in the job summary to view detailed test r
 - Pass/fail status and error messages
 - Screenshots and videos (on failure)
 - Traces for step-by-step replay (on first retry)
+
+### Nightly run on the published images
+
+`utility/e2e-test-runner/ci/e2e-nightly.yml` is a second workflow, for a repository of its
+own: it builds nothing and runs every profile on the nightly MapStore images of `master`
+and of the latest stable branch, with the runner taken from the branch where it lives.
+For each tested branch it sets the known issues (`E2E_KNOWN_ISSUES`) and the features only
+that branch has (`E2E_EXTRA_FEATURES`).
+
+Each job writes its results in its summary (from the CTRF report) and uploads the
+Playwright, JUnit, CTRF and Allure results; a last job builds one Allure report per tested
+branch, with all its profiles, uploaded as the `allure-reports` artifact.
 
 ---
 

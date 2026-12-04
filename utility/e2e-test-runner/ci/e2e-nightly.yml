@@ -32,6 +32,12 @@ env:
   RUNNER_REPO: offtherailz/MapStore2
   RUNNER_REF: e2e-playwright-suites
   PLAYWRIGHT_VERSION: "1.64.0"
+  # Reporters added to the ones of the runner (E2E_REPORTERS) and their packages: Allure
+  # for the report of the run, CTRF for the summary of each job.
+  REPORTERS: "allure-playwright,playwright-ctrf-json-reporter"
+  REPORTER_PACKAGES: "allure-playwright@3.15.0 playwright-ctrf-json-reporter@0.3.0"
+  ALLURE_VERSION: "3.33.0"
+  CTRF_SUMMARY_VERSION: "0.0.58"
   # Defects the tested versions are known to have (E2E_KNOWN_ISSUES, see tests/config.js):
   # their tests are expected to fail there. Remove an entry when the fix is merged.
   KNOWN_ISSUES_MASTER: ""
@@ -137,7 +143,19 @@ jobs:
           CI: "true"
           E2E_KNOWN_ISSUES: ${{ matrix.knownIssues }}
           E2E_EXTRA_FEATURES: ${{ matrix.extraFeatures }}
-        run: bash utility/e2e-test-runner/e2e-docker.sh --profiles "${{ matrix.profile }}" --image "${{ matrix.image }}"
+          E2E_REPORTERS: ${{ env.REPORTERS }}
+          # Told to the reporters, to tell the runs and the profiles apart in their reports.
+          E2E_RUN_NAME: "nightly ${{ github.run_number }} / ${{ matrix.ref }} / ${{ matrix.profile }}"
+          E2E_TARGET_VERSION: ${{ matrix.image }}
+          E2E_REPORTER_OPTIONS: '{"allure-playwright":{"globalLabels":{"profile":"${{ matrix.profile }}"}}}'
+        run: |
+          export E2E_RUNNER_REF="$(git -C ../runner rev-parse --short HEAD)"
+          bash utility/e2e-test-runner/e2e-docker.sh --profiles "${{ matrix.profile }}" --image "${{ matrix.image }}"
+
+      - name: Test summary
+        if: always() && hashFiles('mapstore/reports/ctrf-report.json') != ''
+        working-directory: mapstore
+        run: npx --yes "github-actions-ctrf@${CTRF_SUMMARY_VERSION}" reports/ctrf-report.json
 
       - name: Summary
         if: always()
@@ -163,6 +181,9 @@ jobs:
           path: |
             mapstore/reports/html
             mapstore/reports/results.json
+            mapstore/reports/junit.xml
+            mapstore/reports/ctrf-report.json
+            mapstore/reports/allure-results
             mapstore/reports/test-results
             mapstore/e2e-docker-logs-*.txt
           retention-days: 14
@@ -174,6 +195,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-*
+          path: artifacts
+
+      # One Allure report per tested branch, with the results of all its profiles: each
+      # profile is an environment of the report (allurerc.mjs of the runner).
+      - name: Allure reports
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          echo "export default { dynamicEnvironments: { label: 'profile' } };" > allurerc.mjs
+          for ref in $(ls artifacts | sed -E 's/^e2e-(.*)-[^-]+$/\1/' | sort -u); do
+            results=(artifacts/e2e-"${ref}"-*/reports/allure-results)
+            (( ${#results[@]} )) || continue
+            npx --yes "allure@${ALLURE_VERSION}" generate --config allurerc.mjs "${results[@]}" \
+              --output "allure/${ref}" --name "MapStore E2E — ${ref} — nightly ${{ github.run_number }}"
+          done
+
+      - name: Upload the Allure reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-reports
+          path: allure
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Open or update the failure issue
         if: needs.e2e.result == 'failure'
