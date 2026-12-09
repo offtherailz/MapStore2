@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, mapConfig, FIXTURE_FEATURES, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard, selectCombo, selectComboByLabel, chooseChartType, pickFixtureLayer } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard, selectCombo, selectComboByLabel, chooseChartType, pickFixtureLayer, widgetTitleInput } from './helpers/dashboard.js';
 
 /** Map centred on Rome, close enough to leave the other cities out of view. */
 function romeMapData() {
@@ -15,7 +15,7 @@ function romeMapData() {
 
 /** Fills the title of the widget info step and saves the widget. */
 async function saveWithTitle(page, title) {
-    await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+    await widgetTitleInput(page).fill(title);
     await saveWidget(page);
 }
 

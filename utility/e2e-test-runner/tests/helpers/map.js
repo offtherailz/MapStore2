@@ -99,18 +99,21 @@ async function openMapViewer(page, id) {
  */
 async function openLayersDrawer(page) {
     const firstNode = page.locator('.ms-node-layer').first();
-
     // A closed drawer is rendered off canvas, so the nodes report as visible while
     // sitting at a negative x: only their position tells the drawer state apart.
-    const box = await firstNode.boundingBox().catch(() => null);
+    const nodeX = async() => (await firstNode.boundingBox().catch(() => null))?.x ?? -1;
 
-    if (!box || box.x < 0) {
-        await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click();
-    }
+    // The drawer of a map saved with it open is drawn a moment after the viewer: it is
+    // looked at again after each click, which an open drawer intercepts.
+    await expect(async() => {
+        if (await nodeX() < 0) {
+            await page.locator('button.ms-drawer-menu-button:has(.glyphicon-1-layer)').click({ timeout: 2000 });
+        }
+        expect(await nodeX()).toBeGreaterThanOrEqual(0);
+    }).toPass({ timeout: 20000 });
 
     await moveAwayFromTooltips(page);
     await expect(firstNode).toBeVisible({ timeout: 15000 });
-    await expect.poll(async() => (await firstNode.boundingBox())?.x ?? -1, { timeout: 15000 }).toBeGreaterThanOrEqual(0);
 }
 
 /**

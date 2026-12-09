@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, saveWidget, saveDashboard, widgetTitleInput } from './helpers/dashboard.js';
 import { countColor } from './helpers/pixels.js';
 import { deleteFeatures, findFeatures } from './api/wfs.js';
 
@@ -36,7 +36,7 @@ function romeMapData(layers = [fixtureLayer()]) {
 
 
 async function saveWithTitle(page, title) {
-    await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+    await widgetTitleInput(page).fill(title);
     await saveWidget(page);
 }
 

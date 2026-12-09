@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { test, expect, fromScenario } from './fixtures.js';
 import { login, logout } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { openDashboard, addWidget, wizardNext, commitTextWidgetBody, saveWidget, saveDashboard } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, commitTextWidgetBody, saveWidget, saveDashboard, widgetTitleInput } from './helpers/dashboard.js';
 import { mapConfig } from './helpers/map.js';
 import { openViewerDetails, editOpenDetails, saveFromViewer, openCardDetails } from './helpers/details.js';
 
@@ -191,7 +191,7 @@ test.describe('Dashboard views', () => {
             await wizardNext(page);
             await expect(page.getByText('Configure map options')).toBeVisible({ timeout: 20000 });
             await wizardNext(page);
-            await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E own map');
+            await widgetTitleInput(page).fill('E2E own map');
             await saveWidget(page);
             await expect(page.locator('.mapstore-widget-card').filter({ hasText: 'E2E own map' }).locator('.ol-viewport')).toBeVisible({ timeout: 30000 });
             const menu = await openViewMenu(page, 'E2E own view');

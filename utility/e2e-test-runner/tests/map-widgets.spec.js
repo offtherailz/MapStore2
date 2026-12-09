@@ -2,7 +2,7 @@ import { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI } fro
 import { hasFeature, hasKnownIssue, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE, FIXTURE_FEATURES } from './helpers/map.js';
-import { wizardNext, saveWidget, selectComboByLabel, startTextWidget, commitTextWidgetBody } from './helpers/dashboard.js';
+import { wizardNext, saveWidget, selectComboByLabel, startTextWidget, commitTextWidgetBody, widgetTitleInput } from './helpers/dashboard.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { insertFeature, deleteFeatures } from './api/wfs.js';
@@ -34,7 +34,7 @@ function widgetCard(page, title) {
 /** Moves to the options step, gives the widget a title and saves it on the map. */
 async function saveWithTitle(page, title) {
     // The next arrow does nothing while the preview of the widget is still loading.
-    const titleInput = page.getByText('Title', { exact: true }).locator('xpath=following::input[1]');
+    const titleInput = widgetTitleInput(page);
     await expect(async() => {
         await wizardNext(page);
         await expect(titleInput).toBeVisible({ timeout: 2000 });

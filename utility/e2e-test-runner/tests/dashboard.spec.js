@@ -14,7 +14,8 @@ import {
     selectCombo,
     selectComboByLabel,
     chooseChartType,
-    pickFixtureLayer
+    pickFixtureLayer,
+    widgetTitleInput
 } from './helpers/dashboard.js';
 
 describeIfFeature('geoserverIntegration', 'Dashboard', () => {
@@ -252,7 +253,7 @@ describeIfFeature('geoserverIntegration', 'Dashboard', () => {
                 await wizardNext(page);
                 return page.getByText('Configure Widget Info').isVisible();
             }, { timeout: 15000 }).toBe(true);
-            await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E bar chart');
+            await widgetTitleInput(page).fill('E2E bar chart');
             await saveWidget(page);
         });
 

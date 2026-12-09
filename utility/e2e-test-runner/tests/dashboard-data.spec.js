@@ -4,11 +4,11 @@ import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { supports } from './adapter.js';
 import { fixtureLayer, mapConfig, FIXTURE_FEATURES, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { openDashboard, addWidget, wizardNext, saveWidget, selectComboByLabel, chooseChartType, pickFixtureLayer } from './helpers/dashboard.js';
+import { openDashboard, addWidget, wizardNext, saveWidget, selectComboByLabel, chooseChartType, pickFixtureLayer, widgetTitleInput } from './helpers/dashboard.js';
 import { findShapes } from './helpers/pixels.js';
 
 async function saveWithTitle(page, title) {
-    await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+    await widgetTitleInput(page).fill(title);
     await saveWidget(page);
 }
 

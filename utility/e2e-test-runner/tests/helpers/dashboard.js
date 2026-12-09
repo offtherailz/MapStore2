@@ -60,6 +60,14 @@ async function wizardNext(page) {
 }
 
 /**
+ * Title field of the options step of the widget wizard. It is found by its form, not by
+ * the "Title" label: the options of a table widget list columns under a "Title" header too.
+ */
+function widgetTitleInput(page) {
+    return page.locator('.widget-options-form input[type="text"]').first();
+}
+
+/**
  * Saves the widget being built. The wizard footer and the top toolbar both use a
  * floppy-disk glyph, so the footer one is addressed through its button group.
  */
@@ -129,6 +137,7 @@ async function saveDashboard(page) {
 }
 
 export {
+    widgetTitleInput,
     WIDGET_TYPES,
     openDashboard,
     addWidget,

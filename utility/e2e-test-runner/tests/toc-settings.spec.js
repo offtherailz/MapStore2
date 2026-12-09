@@ -277,11 +277,10 @@ describeIfFeature('geoserverIntegration', 'Table of contents settings', () => {
         });
 
         await test.step('Right click on a layer: zoom to its extent', async() => {
-            // The map opens again on its saved view, far from the layer. The changes made
-            // since the save are left, whenever the viewer asks.
-            await page.addLocatorHandler(page.locator('.modal-dialog').filter({ hasText: 'Are you sure to leave without apply your changes?' }),
-                (dialog) => dialog.getByRole('button', { name: 'Leave' }).click());
-            await openAppTarget(page, '#/');
+            // The map opens again on its saved view, far from the layer. The application is
+            // left as a whole: leaving the viewer from inside it asks to confirm the loss
+            // of the changes made since the save.
+            await page.goto('about:blank');
             await openMapViewer(page, map.id);
             await openLayersDrawer(page);
             expect(await mapScale(page)).toBe(FAR_ZOOM);

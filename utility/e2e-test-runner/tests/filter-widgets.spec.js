@@ -4,7 +4,7 @@ import { openAppTarget } from './helpers/navigation.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_FEATURES, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
-import { wizardNext, saveWidget, selectComboByLabel, openDashboard, addWidget, pickFixtureLayer } from './helpers/dashboard.js';
+import { wizardNext, saveWidget, selectComboByLabel, openDashboard, addWidget, pickFixtureLayer, widgetTitleInput } from './helpers/dashboard.js';
 import { findShapes } from './helpers/pixels.js';
 
 const background = () => fixtureLayer({ id: 'e2e_background', title: 'E2E background', group: 'background', search: undefined, visibility: false });
@@ -183,7 +183,7 @@ async function connectToLayer(page) {
 
 async function saveSlider(page, title) {
     await wizardNext(page);
-    await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+    await widgetTitleInput(page).fill(title);
     await saveWidget(page);
     const widget = page.locator('.mapstore-widget-card').filter({ hasText: 'Event 3' }).last();
     await expect(widget).toBeVisible({ timeout: 20000 });
@@ -196,7 +196,7 @@ async function saveSlider(page, title) {
 
 async function saveFilter(page, title) {
     await wizardNext(page);
-    await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+    await widgetTitleInput(page).fill(title);
     await saveWidget(page);
     const widget = page.locator('.mapstore-widget-card').filter({ has: page.locator('.ms-filter-checkbox-list') }).last();
     await expect(widget).toBeVisible({ timeout: 20000 });
@@ -673,7 +673,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
         await pickFixtureLayer(page, FIXTURE_LAYER_TITLE);
         await wizardNext(page);
         await wizardNext(page);
-        await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E target table');
+        await widgetTitleInput(page).fill('E2E target table');
         await saveWidget(page);
         await expect(page.getByText(`${FIXTURE_FEATURES.length} Items`)).toBeVisible({ timeout: 30000 });
     }
@@ -696,7 +696,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
         await selectComboByLabel(page, 'X Attribute', 'name');
         await selectComboByLabel(page, 'Y Attribute', 'population');
         await selectComboByLabel(page, 'Operation', 'SUM');
-        const title = page.getByText('Title', { exact: true }).locator('xpath=following::input[1]');
+        const title = widgetTitleInput(page);
         // The next arrow is enabled once the chart is drawn.
         await expect(async() => {
             await wizardNext(page);
@@ -713,7 +713,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
         await page.getByText(map.name, { exact: true }).first().click();
         await wizardNext(page);
         await wizardNext(page);
-        await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill(title);
+        await widgetTitleInput(page).fill(title);
         await saveWidget(page);
         const viewport = page.locator('.mapstore-widget-card').filter({ hasText: title }).locator('.ol-viewport');
         await expect(viewport).toBeVisible({ timeout: 30000 });
@@ -726,7 +726,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
         await addWidget(page, 'Legend');
         await expect(page.locator('img[src*="GetLegendGraphic"]').filter({ visible: true }).first()).toBeVisible({ timeout: 30000 });
         await wizardNext(page);
-        await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E legend');
+        await widgetTitleInput(page).fill('E2E legend');
         await saveWidget(page);
         const legend = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E legend' });
         await legend.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('.ms-node-expand').click();
@@ -836,7 +836,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets in dashboards', () => 
         await page.getByText(map.name, { exact: true }).first().click();
         await wizardNext(page);
         await wizardNext(page);
-        await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E styled map');
+        await widgetTitleInput(page).fill('E2E styled map');
         await saveWidget(page);
         const mapWidget = page.locator('.mapstore-widget-card').filter({ hasText: 'E2E styled map' }).locator('.ol-viewport');
         const legend = await addLegend(page);
@@ -1126,7 +1126,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
             await page.getByText('X axis', { exact: true }).locator('xpath=following::*[normalize-space(text())="Type"][1]/following::*[contains(@class,"Select-control")][1]').click();
             await page.locator('.Select-menu-outer').getByText('Date', { exact: true }).click();
             await page.getByText('Highlight selected time', { exact: true }).click();
-            const title = page.getByText('Title', { exact: true }).locator('xpath=following::input[1]');
+            const title = widgetTitleInput(page);
             await expect(async() => {
                 await wizardNext(page);
                 await expect(title).toBeVisible({ timeout: 2000 });
@@ -1170,7 +1170,7 @@ describeIfFeature('geoserverIntegration', 'Filter widgets on time', () => {
         await page.getByText(map.name, { exact: true }).first().click();
         await wizardNext(page);
         await wizardNext(page);
-        await page.getByText('Title', { exact: true }).locator('xpath=following::input[1]').fill('E2E events map');
+        await widgetTitleInput(page).fill('E2E events map');
         await saveWidget(page);
 
         await addWidget(page, 'Filter selector');
