@@ -336,6 +336,9 @@ describeIfFeature('geoserverIntegration', 'Table of contents settings', () => {
 
             return Math.round(box.x + box.width / 2);
         };
+        // The map slides with the drawer while it closes: the place of the line is read from
+        // the left edge of the map.
+        const sliderInMap = async() => await sliderX() - Math.round((await page.locator('#map').boundingBox()).x);
 
         await openMapViewer(page, map.id);
         const cities = await layerShapes(page);
@@ -359,10 +362,9 @@ describeIfFeature('geoserverIntegration', 'Table of contents settings', () => {
             await page.mouse.move(box.x + box.width / 2 - 150, box.y + box.height / 2, { steps: 5 });
             await page.mouse.up();
             await expect.poll(sliderX).toBeLessThan(start - 100);
-            const x = await sliderX();
-            await expectSwipeSplit(page, cities, x);
+            await expectSwipeSplit(page, cities, await sliderX());
 
-            return x;
+            return sliderInMap();
         });
 
         await test.step('Save the map: the swipe is still on the map, where it was left', async() => {
@@ -371,7 +373,7 @@ describeIfFeature('geoserverIntegration', 'Table of contents settings', () => {
             await openMapViewer(page, map.id);
             await expect(slider).toBeVisible({ timeout: 20000 });
             await closeLayersDrawer(page);
-            expect(await sliderX()).toBe(moved);
+            expect(await sliderInMap()).toBe(moved);
             // The clip is not checked here: EffectSupport.jsx attaches it only when the map
             // already holds the layer as the swipe mounts, and does not try again, so after a
             // reload the layer is now and then drawn on both sides of the line.
