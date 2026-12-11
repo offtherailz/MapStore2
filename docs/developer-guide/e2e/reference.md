@@ -30,6 +30,7 @@ Paths without a folder are relative to `utility/e2e-test-runner`.
 | `E2E_ADAPTER` | | Module of [the adapter of a project](#the-adapter-of-a-project), relative to the working directory |
 | `E2E_HOME_HASH` | `#/` | Hash of the home page |
 | `E2E_VIEWPORT` | `1280x720` | Window size, `<width>x<height>`. The suites expect a map of 1280x638 px: a project with a taller header adds the difference to the height |
+| `E2E_SLOWMO` | `0` | Milliseconds to wait after every action of the browser, to follow a run with `--headed`. Each test keeps its timeout of 60 seconds |
 | `E2E_KEEP_FIXTURES` | | When set, the `E2E_*` leftovers are not removed at startup. For an instance another run is using |
 | `CI` | | When set, a failed test is retried twice and `test.only` is an error |
 

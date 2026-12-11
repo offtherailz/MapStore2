@@ -93,6 +93,8 @@ export default defineConfig({
         trace: process.env.E2E_TRACE ?? 'on-first-retry',
         screenshot: 'only-on-failure',
         video: process.env.E2E_VIDEO ?? 'on-first-retry',
+        // E2E_SLOWMO=<milliseconds> waits after every action, to follow a headed run.
+        launchOptions: { slowMo: Number(process.env.E2E_SLOWMO ?? 0) },
         actionTimeout: 15000,
         navigationTimeout: 30000
     },
