@@ -1,4 +1,4 @@
-import { test, expect, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
+import { test, expect, fromScenario, fromGuide, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { config } from './config.js';
 import { createGeoStoreClient } from './api/geostore.js';
 import { login, logout, openAccountTool } from './helpers/auth.js';
@@ -308,6 +308,32 @@ test.describe('Homepage', () => {
             await expect(resultCount(page, 1)).toBeVisible({ timeout: 15000 });
             await expect.poll(() => cardNames(page)).toEqual([favorite.name]);
         });
+    });
+
+    test('The resources are shown as cards, as a list and as a table', fromGuide('home-page.md', 'Anonymous user'), async({ page, data }) => {
+        const base = data.name('layout');
+        const first = await data.map({ name: `${base}_a` });
+        const second = await data.map({ name: `${base}_b` });
+        await data.publish(first);
+        await data.publish(second);
+        const container = page.locator('[class*="ms-resources-container-"]').filter({ visible: true }).first();
+        const layout = async(index) => {
+            await page.locator('#ms-resources-card-layout-style').filter({ visible: true }).first().click();
+            await page.locator('.dropdown-menu:visible [role="menuitem"]').nth(index).click();
+        };
+
+        await searchHome(page, base);
+        await expect(resultCount(page, 2)).toBeVisible({ timeout: 20000 });
+        await expect(container).toHaveClass(/ms-resources-container-grid/);
+
+        for (const [index, style] of [[1, 'list'], [2, 'table'], [0, 'grid']]) {
+            await test.step(`Check: the ${style} layout shows the same two resources`, async() => {
+                await layout(index);
+                await expect(container).toHaveClass(new RegExp(`ms-resources-container-${style}`));
+                await expect(page.getByText(first.name).filter({ visible: true }).first()).toBeVisible();
+                await expect(page.getByText(second.name).filter({ visible: true }).first()).toBeVisible();
+            });
+        }
     });
 
     test('Resource thumbnails load for anonymous and signed in visitors', async({ page, data }) => {
