@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, fromGuide } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
@@ -75,6 +75,61 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
             await page.mouse.click(...await center(page));
             await expect(identifyPanel(page)).not.toHaveClass(/identify-active/, { timeout: 10000 });
             await expect(page.getByText('Roma')).toHaveCount(0);
+        });
+    });
+
+    /** Opens the Feature Info tab of the settings of the fixture layer: the tabs carry only a glyph. */
+    const openFeatureInfoSettings = async(page) => {
+        await openLayersDrawer(page);
+        await selectLayerNode(page);
+        await layerToolbarButton(page, 'wrench').click();
+        await page.locator('a:has(.glyphicon-map-marker)').filter({ visible: true }).first().click();
+    };
+    const closeSettings = (page) => page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+
+    test('A layer with identify disabled is not queried', fromGuide('layer-settings.md', 'Feature Info Form'), async({ page, data }) => {
+        const map = await data.map({ data: romeMap([background(), fixtureLayer()]) });
+        const queries = [];
+        page.on('request', (request) => /request=GetFeatureInfo/i.test(request.url()) && queries.push(request.url()));
+
+        await openMapViewer(page, map.id);
+        await identifyCenter(page);
+        await expect(identifyPanel(page).getByText('Roma').first()).toBeVisible({ timeout: 20000 });
+        expect(queries).toHaveLength(1);
+
+        await test.step('Tick "Disable Identify" in the settings of the layer', async() => {
+            await openFeatureInfoSettings(page);
+            await page.getByText('Disable Identify', { exact: true }).click();
+            await closeSettings(page);
+        });
+
+        await test.step('Check: a click on the same feature sends no request and shows nothing', async() => {
+            await page.mouse.click(...await center(page));
+            await expect(identifyPanel(page)).not.toHaveClass(/identify-active/, { timeout: 10000 });
+            await expect(page.getByText('Roma')).toHaveCount(0);
+            expect(queries).toHaveLength(1);
+        });
+    });
+
+    test('The feature count and the buffer of a layer are sent with the identify request', fromGuide('layer-settings.md', 'Feature count and Buffer'), async({ page, data }) => {
+        const map = await data.map({ data: romeMap([background(), fixtureLayer()]) });
+
+        await openMapViewer(page, map.id);
+        await test.step('Set feature count 3 and buffer 20 in the settings of the layer', async() => {
+            await openFeatureInfoSettings(page);
+            const field = (label) => page.getByText(label, { exact: true }).locator('xpath=following::input[1]');
+            await field('Feature count').fill('3');
+            await field('Buffer (px)').fill('20');
+            await closeSettings(page);
+        });
+
+        await test.step('Check: the request of a click carries both', async() => {
+            const response = await identifyCenter(page);
+            const params = new URL(response.url()).searchParams;
+            const param = (name) => params.get(name) ?? params.get(name.toLowerCase());
+            expect(param('FEATURE_COUNT')).toBe('3');
+            expect(param('BUFFER')).toBe('20');
+            await expect(identifyPanel(page).getByText('Roma').first()).toBeVisible({ timeout: 20000 });
         });
     });
 
