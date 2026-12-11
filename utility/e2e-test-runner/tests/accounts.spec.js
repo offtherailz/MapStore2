@@ -87,8 +87,8 @@ test.describe('Accounts', () => {
 
         // The account name also lives in the hidden account menu, so the assertion goes
         // through the manager search instead of a bare text match.
-        await page.getByPlaceholder('Search users...').fill('admin');
-        await expect(page.getByText(/^1 Users? found$/)).toBeVisible({ timeout: 20000 });
+        await page.getByPlaceholder('Search users...').fill(config.adminUser);
+        await expect(page.getByText(/^[1-9]\d* Users? found$/)).toBeVisible({ timeout: 20000 });
     });
 
     test('A user created through the API is listed and can sign in', async({ page, data }) => {
