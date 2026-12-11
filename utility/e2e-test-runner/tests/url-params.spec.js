@@ -278,8 +278,9 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
 
         await openLink(page, `#/viewer/${map.id}?actions=${encodeURIComponent(JSON.stringify(actions))}`);
         await expect(page.getByText(/Results for FeatureType 'http:\/\/e2e:e2e_points'[\s\S]*\bname = Genova\b/)).toBeVisible({ timeout: 30000 });
+        // The zoom is read from the footer first: reading the view opens the share dialog.
+        await expect.poll(async() => Number(await zoomSelect(page).inputValue()), { timeout: 20000 }).toBeGreaterThan(before.zoom);
         await expectCentredOn(page, GENOA);
-        expect((await currentView(page)).zoom).toBeGreaterThan(before.zoom);
     });
 
     test('mapInfo on a layer of the map centres the map on the filtered feature', fromScenario('Maps — Map viewer query parameter API'), async({ page, data }) => {
