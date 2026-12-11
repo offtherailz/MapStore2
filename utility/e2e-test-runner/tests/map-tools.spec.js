@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK, READ_ONLY, testDetails } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { homeUrlPattern, moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -660,7 +660,7 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
         });
     });
 
-    test('The scale box offers the scales configured for new maps', fromScenario('Maps/Footer — ScaleBox with custom scales'), async({ page }) => {
+    test('The scale box offers the scales configured for new maps', testDetails(fromScenario('Maps/Footer — ScaleBox with custom scales'), READ_ONLY), async({ page }) => {
         const scales = [500, 1000, 2500, 5000, 10000, 25000, 50000, 100000];
         const scale = page.getByRole('combobox', { name: 'Scale:' });
 

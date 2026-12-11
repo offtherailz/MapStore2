@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, READ_ONLY, testDetails } from './fixtures.js';
 import { config, getIdentity, hasFeature } from './config.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { logout } from './helpers/auth.js';
@@ -102,7 +102,7 @@ function refreshTokenCookies(page) {
 const MAX_TOKEN_LIFETIME = 60;
 
 describeIfFeature('oidc', 'OpenID login', () => {
-    test('A Keycloak administrator signs in and out', fromScenario('Authentication — Login/logout as Keycloak user with admin credential'), async({ page }) => {
+    test('A Keycloak administrator signs in and out', testDetails(fromScenario('Authentication — Login/logout as Keycloak user with admin credential'), READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcAdmin');
         test.skip(!identity, 'Requires an oidcAdmin identity');
 
@@ -117,7 +117,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await expect(page.locator(ACCOUNT_MENU)).toHaveCount(0);
     });
 
-    test('A Keycloak user signs in and out', fromScenario('Authentication — Login/logout as Keycloak user'), async({ page }) => {
+    test('A Keycloak user signs in and out', testDetails(fromScenario('Authentication — Login/logout as Keycloak user'), READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcUser');
         test.skip(!identity, 'Requires an oidcUser identity');
 
@@ -130,7 +130,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await expect(page.locator(ACCOUNT_MENU)).toHaveCount(0);
     });
 
-    test('Signing out ends the Keycloak session', LOGOUT_ISSUE, async({ page }) => {
+    test('Signing out ends the Keycloak session', testDetails(LOGOUT_ISSUE, READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcUser');
         test.skip(!identity, 'Requires an oidcUser identity');
 
@@ -139,7 +139,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await expectKeycloakAsksCredentials(page, identity);
     });
 
-    test('Signing out after a token refresh ends the Keycloak session', LOGOUT_ISSUE, async({ page }) => {
+    test('Signing out after a token refresh ends the Keycloak session', testDetails(LOGOUT_ISSUE, READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcUser');
         test.skip(!identity, 'Requires an oidcUser identity');
         const tokens = trackAccessTokens(page);
@@ -163,7 +163,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await expectKeycloakAsksCredentials(page, identity);
     });
 
-    test('Signing out with an expired access token ends the Keycloak session', LOGOUT_ISSUE, async({ page }) => {
+    test('Signing out with an expired access token ends the Keycloak session', testDetails(LOGOUT_ISSUE, READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcUser');
         test.skip(!identity, 'Requires an oidcUser identity');
         const tokens = trackAccessTokens(page);
@@ -188,7 +188,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await expectKeycloakAsksCredentials(page, identity);
     });
 
-    test('The refresh token cookie is removed on sign out', REFRESH_COOKIE_ISSUE, async({ page }) => {
+    test('The refresh token cookie is removed on sign out', testDetails(REFRESH_COOKIE_ISSUE, READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcUser');
         test.skip(!identity, 'Requires an oidcUser identity');
 
@@ -202,7 +202,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await expect.poll(() => refreshTokenCookies(page)).toEqual([]);
     });
 
-    test('The refresh token cookie ends with the browser session and is limited to the backend path', REFRESH_COOKIE_ISSUE, async({ page }) => {
+    test('The refresh token cookie ends with the browser session and is limited to the backend path', testDetails(REFRESH_COOKIE_ISSUE, READ_ONLY), async({ page }) => {
         const identity = getIdentity('oidcUser');
         test.skip(!identity, 'Requires an oidcUser identity');
         test.skip(!hasFeature('oidcSessionCookie'), 'Requires feature oidcSessionCookie');

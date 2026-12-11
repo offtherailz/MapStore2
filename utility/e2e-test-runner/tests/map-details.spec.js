@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { openMapViewer } from './helpers/map.js';
@@ -52,7 +52,7 @@ test.describe('Map details', () => {
         await login(page);
     });
 
-    test('Details are written and read from the side bar', fromScenario('Maps/Options/Details — Add details'), async({ page, data }) => {
+    test('Details are written and read from the side bar', testDetails(fromScenario('Maps/Options/Details — Add details'), GLOBAL_STATE), async({ page, data }) => {
         const map = await data.map({ data: romeMap() });
         const text = 'Details of the map written by the E2E suite';
 
@@ -69,7 +69,7 @@ test.describe('Map details', () => {
         await expect(page.getByText(text).first()).toBeVisible({ timeout: 15000 });
     });
 
-    test('Details set to open at startup show in a modal when the map opens', fromScenario('Maps/Options/Details — Settings details'), async({ page, data }) => {
+    test('Details set to open at startup show in a modal when the map opens', testDetails(fromScenario('Maps/Options/Details — Settings details'), GLOBAL_STATE), async({ page, data }) => {
         const map = await data.map({ data: romeMap() });
         const text = 'Details shown at startup';
 
@@ -124,7 +124,7 @@ test.describe('Map details', () => {
         await expect(aboutButton(page)).toHaveCount(0);
     });
 
-    test('Details of a map in a context are written there and open at startup', fromScenario('Maps/Options/Details — Add details on context map (@GH-12441)'), async({ page, api, data }) => {
+    test('Details of a map in a context are written there and open at startup', testDetails(fromScenario('Maps/Options/Details — Add details on context map (@GH-12441)'), GLOBAL_STATE), async({ page, api, data }) => {
         // The plugins of the map viewer, Details, ResourceDetails and Save among them.
         const context = await data.context({ data: await viewerContextPayload(page) });
         const map = await data.map({ data: romeMap() });

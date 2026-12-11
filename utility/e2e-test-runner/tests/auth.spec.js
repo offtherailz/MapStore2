@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, READ_ONLY, testDetails } from './fixtures.js';
 import { config } from './config.js';
 import { adapter } from './adapter.js';
 import { ACCOUNT_MENU, formLogin, loginRejected, logout, openAccountMenu, readAccountInfo } from './helpers/auth.js';
@@ -14,7 +14,7 @@ test.describe('Authentication', () => {
         test.skip(Boolean(adapter.login), 'The project signs in without the MapStore login form');
     });
 
-    test('Admin can sign in and sign out', fromScenario('Authentication — Login/logout as admin'), async({ page }) => {
+    test('Admin can sign in and sign out', testDetails(fromScenario('Authentication — Login/logout as admin'), READ_ONLY), async({ page }) => {
         await test.step('Open MapStore, click Login, enter the admin credentials and click Sign-in', async() => {
             await formLogin(page, config.adminUser, config.adminPassword, { submit: 'button' });
         });
@@ -39,7 +39,7 @@ test.describe('Authentication', () => {
         });
     });
 
-    test('Login fails with invalid credentials and shows an error', async({ page }) => {
+    test('Login fails with invalid credentials and shows an error', READ_ONLY, async({ page }) => {
         await test.step('Submit intentionally invalid credentials', async() => {
             const error = await loginRejected(page, 'wronguser', 'wrongpassword');
             await expect(error).toHaveText(/^Login Fail\s*Username or password incorrect$/);

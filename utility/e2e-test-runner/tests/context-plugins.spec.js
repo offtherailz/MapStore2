@@ -1,4 +1,4 @@
-import { test, expect, fromScenario, COUNTER_CHECK } from './fixtures.js';
+import { test, expect, fromScenario, COUNTER_CHECK, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { config, hasFeature } from './config.js';
 import { login, logout, ensureSignedIn } from './helpers/auth.js';
 import { supports } from './adapter.js';
@@ -182,7 +182,7 @@ test.describe('Context plugins', () => {
         });
     });
 
-    test('Save as is hidden by its disablePluginIf rule to non administrators', fromScenario('Context/Plugins — SaveAs plugin (@GH-9919)'), async({ page, api, data }) => {
+    test('Save as is hidden by its disablePluginIf rule to non administrators', testDetails(fromScenario('Context/Plugins — SaveAs plugin (@GH-9919)'), GLOBAL_STATE), async({ page, api, data }) => {
         const context = await data.context({ data: contextPayload({ plugins: [
             NAVBAR,
             { name: 'ResourceDetails', cfg: { resourceType: 'MAP' } },
@@ -379,7 +379,7 @@ test.describe('Context plugins', () => {
         });
     });
 
-    test('A broken disablePluginIf is reported in the console and a valid one hides a plugin by role', fromScenario('Context/Extension — disablepluginif usage in context'), async({ page, api, data }) => {
+    test('A broken disablePluginIf is reported in the console and a valid one hides a plugin by role', testDetails(fromScenario('Context/Extension — disablepluginif usage in context'), GLOBAL_STATE), async({ page, api, data }) => {
         const user = await data.user({ password: MEMBER_PASSWORD, reuse: true });
         const consoleErrors = [];
         page.on('console', (message) => {
@@ -421,7 +421,7 @@ test.describe('Context plugins', () => {
         });
     });
 
-    test('The session a user saved in a context is removed with the user', fromScenario('Context/Plugins — USERSESSION cleanup on deletion user (@GH-12368)'), async({ page, api, data }) => {
+    test('The session a user saved in a context is removed with the user', testDetails(fromScenario('Context/Plugins — USERSESSION cleanup on deletion user (@GH-12368)'), GLOBAL_STATE), async({ page, api, data }) => {
         // Sessions stored in GeoStore, saved every second instead of every five.
         await routeLocalConfig(page, (localConfig) => ({ ...localConfig, userSessions: { enabled: true, provider: 'server', saveFrequency: 1000 } }));
         await page.reload();

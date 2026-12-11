@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, FIXTURE_LAYER_NAME, FIXTURE_LAYER_TITLE } from './helpers/map.js';
@@ -366,7 +366,7 @@ describeIfFeature('geoserverIntegration', 'Dashboard map widgets', () => {
             await deleteFeatures('e2e_edit', 'name', name);
         });
 
-        test('The map of a widget is edited in the advanced editor', fromScenario('Dashboard/Widget/Map_Widgets — Inline Advanced Map Editor'), async({ page, data }) => {
+        test('The map of a widget is edited in the advanced editor', testDetails(fromScenario('Dashboard/Widget/Map_Widgets — Inline Advanced Map Editor'), GLOBAL_STATE), async({ page, data }) => {
             // The feature grid makes the editor map ask the layer again after a save by
             // setting its `_v_` version (refreshLayerVersion, web/client/epics/featuregrid.js).
             // Ok sends the map to the widget through MapUtils.saveMapConfiguration

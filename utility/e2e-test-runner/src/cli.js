@@ -12,6 +12,7 @@ function parseArgs(argv) {
         all: false,
         grep: '',
         project: '',
+        level: '',
         headed: false,
         ui: false,
         list: false,
@@ -44,6 +45,12 @@ function parseArgs(argv) {
 
         if (arg === '--grep') {
             options.grep = argv[index + 1] || '';
+            index += 1;
+            continue;
+        }
+
+        if (arg === '--level') {
+            options.level = argv[index + 1] || '';
             index += 1;
             continue;
         }
@@ -98,7 +105,7 @@ function parseArgs(argv) {
 }
 
 function usage() {
-    console.log('Usage: e2e-test-runner [--suites auth,smoke | --all] [--exclude ldap,oidc] [--project chromium] [--headed] [--ui] [--grep "text"] [--list] [--suites-file path] [--config path] [extra playwright args]');
+    console.log('Usage: e2e-test-runner [--suites auth,smoke | --all] [--exclude ldap,oidc] [--project chromium] [--headed] [--ui] [--grep "text"] [--level readonly|owndata] [--list] [--suites-file path] [--config path] [extra playwright args]');
     console.log('Example: e2e-test-runner --suites auth --project chromium');
     console.log('Example: E2E_ENV=qa e2e-test-runner --suites smoke --headed');
     console.log('Default: without --suites it runs preconfigured default/active suites');
@@ -269,7 +276,7 @@ function runCli(argv, runtime = {}) {
     const result = spawnSync(process.execPath, args, {
         cwd: workspaceRoot,
         stdio: 'inherit',
-        env: process.env
+        env: options.level ? { ...process.env, E2E_LEVEL: options.level } : process.env
     });
 
     if (result.error) {

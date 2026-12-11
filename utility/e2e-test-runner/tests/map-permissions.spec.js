@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { createGeoStoreClient } from './api/geostore.js';
 import { login, logout, expectAccessDenied } from './helpers/auth.js';
 import { supports } from './adapter.js';
@@ -154,7 +154,7 @@ test.describe('Map permissions', () => {
         });
     });
 
-    test('A group with edit permission saves the map', fromScenario('Maps/CreateDelete — Add editing permission (@GH-11146 @GH-11404 @GH-12013)'), async({ page, api, data }) => {
+    test('A group with edit permission saves the map', testDetails(fromScenario('Maps/CreateDelete — Add editing permission (@GH-11146 @GH-11404 @GH-12013)'), GLOBAL_STATE), async({ page, api, data }) => {
         const map = await data.map();
         const { member } = await test.step('As admin, give the edit permission to a group, not to everyone', () => shareWithEditingGroup(page, api, data, map));
         const zoom = page.locator('select').first();
@@ -177,7 +177,7 @@ test.describe('Map permissions', () => {
         });
     });
 
-    test('A member with edit permission cannot change the permissions of the map', fromScenario('Maps/CreateDelete — Add editing permission (@GH-11146 @GH-11404 @GH-12013)'), async({ page, api, data }) => {
+    test('A member with edit permission cannot change the permissions of the map', testDetails(fromScenario('Maps/CreateDelete — Add editing permission (@GH-11146 @GH-11404 @GH-12013)'), GLOBAL_STATE), async({ page, api, data }) => {
         // A member with the Edit permission switches the properties panel to edit mode
         // (plugins/ResourcesCatalog/containers/ResourceDetails.jsx shows the edit button
         // whenever resource.canEdit), and the Permissions tab then offers Add Permission, the
@@ -205,7 +205,7 @@ test.describe('Map permissions', () => {
         });
     });
 
-    test('An unadvertised map is not listed, even when shared', fromScenario('Maps/CreateDelete — Unadvertised map (@GH-9583)'), async({ page, api, data }) => {
+    test('An unadvertised map is not listed, even when shared', testDetails(fromScenario('Maps/CreateDelete — Unadvertised map (@GH-9583)'), GLOBAL_STATE), async({ page, api, data }) => {
         const map = await data.map();
         const group = await data.group();
         const member = await data.user({ password: MEMBER_PASSWORD });
@@ -256,10 +256,10 @@ test.describe('Map permissions', () => {
         });
     });
 
-    test('A standard user with view permission cannot save, delete or edit permissions', fromScenario(
+    test('A standard user with view permission cannot save, delete or edit permissions', testDetails(fromScenario(
         'Maps/CreateDelete — Save as for normal user with view permission',
         'Maps/CreateDelete — Permissions panel and Nav bar for Normal user (@GH-11459 @GH-11436)'
-    ), async({ page, data }) => {
+    ), GLOBAL_STATE), async({ page, data }) => {
         const map = await data.map();
         await data.publish(map);
         await data.details(map, '<p>E2E about text</p>', { everyone: true });
@@ -278,7 +278,7 @@ test.describe('Map permissions', () => {
         await expect(detailsPanel(page).getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
     });
 
-    test('A standard user shares its own map with everyone', fromScenario('Maps/CreateDelete — Permissions panel and Nav bar for Normal user (@GH-11459 @GH-11436)'), async({ page, data }) => {
+    test('A standard user shares its own map with everyone', testDetails(fromScenario('Maps/CreateDelete — Permissions panel and Nav bar for Normal user (@GH-11459 @GH-11436)'), GLOBAL_STATE), async({ page, data }) => {
         const owner = await data.user({ password: MEMBER_PASSWORD, reuse: true });
         // The map belongs to the standard user, so it is created with its credentials.
         const ownerApi = await createGeoStoreClient({ username: owner.name, password: owner.password });
@@ -315,7 +315,7 @@ test.describe('Map permissions', () => {
         });
     });
 
-    test('An IP range permission grants access only to matching clients', fromScenario('Maps/CreateDelete — Map Permissions with IP range (@GH-11332)'), async({ page, api, data }) => {
+    test('An IP range permission grants access only to matching clients', testDetails(fromScenario('Maps/CreateDelete — Map Permissions with IP range (@GH-11332)'), GLOBAL_STATE), async({ page, api, data }) => {
         const map = await data.map();
         const user = await data.user({ password: MEMBER_PASSWORD, reuse: true });
         // The client network cannot change during the test: a range that no client matches

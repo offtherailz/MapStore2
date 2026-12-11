@@ -61,6 +61,16 @@ const extraReporters = (process.env.E2E_REPORTERS ?? '')
     .filter(Boolean)
     .map((name) => [name, { ...REPORTER_DEFAULTS[name], ...reporterOptions[name] }]);
 
+// E2E_LEVEL limits a run by what the tests do to the instance: `readonly` leaves out every
+// test that is not tagged @readonly, `owndata` the ones tagged @global.
+const LEVEL_EXCLUDES = {
+    readonly: [/^(?!.*@readonly)/s],
+    owndata: [/@global/]
+};
+if (process.env.E2E_LEVEL && !LEVEL_EXCLUDES[process.env.E2E_LEVEL]) {
+    throw new Error(`E2E_LEVEL must be one of: ${Object.keys(LEVEL_EXCLUDES).join(', ')}`);
+}
+
 export default defineConfig({
     testDir: path.join(__dirname, 'tests'),
     // Clears fixtures left behind by an interrupted run: suites must be re-runnable.
@@ -77,7 +87,10 @@ export default defineConfig({
     // A counter-check repeats a test with an expectation that is wrong on purpose and
     // must fail: it proves that the test checks something. E2E_COUNTERCHECKS=1 runs them,
     // when a test is written or reviewed; the other runs leave them out.
-    grepInvert: process.env.E2E_COUNTERCHECKS ? undefined : /@countercheck/,
+    grepInvert: [
+        ...(process.env.E2E_COUNTERCHECKS ? [] : [/@countercheck/]),
+        ...(LEVEL_EXCLUDES[process.env.E2E_LEVEL] ?? [])
+    ],
     reporter: [
         ['html', { outputFolder: path.join(reports, 'html'), open: 'never' }],
         ['json', { outputFile: path.join(reports, 'results.json') }],

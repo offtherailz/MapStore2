@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { config } from './config.js';
 import { createGeoStoreClient } from './api/geostore.js';
 import { login, logout, openAccountTool } from './helpers/auth.js';
@@ -173,7 +173,7 @@ test.describe('Homepage', () => {
         });
     });
 
-    test('Resource filters narrow the grid to the own resources and to the selected types', fromScenario('Homepage — Filter Resource'), async({ page, data }) => {
+    test('Resource filters narrow the grid to the own resources and to the selected types', testDetails(fromScenario('Homepage — Filter Resource'), GLOBAL_STATE), async({ page, data }) => {
         // A context name ends up in the URL: the shared prefix stays free of dots.
         const prefix = `E2E_filter${Math.random().toString(36).slice(2, 8)}`;
         const map = await data.map({ name: `${prefix}_map` });
@@ -270,7 +270,7 @@ test.describe('Homepage', () => {
         });
     });
 
-    test('The Favorites filter lists only the resources the user bookmarked', fromScenario('Homepage — Filter Resource by Favorites'), async({ page, data }) => {
+    test('The Favorites filter lists only the resources the user bookmarked', testDetails(fromScenario('Homepage — Filter Resource by Favorites'), GLOBAL_STATE), async({ page, data }) => {
         const user = await data.user({ password: 'E2ePassword!1', reuse: true });
         const base = data.name('favorite');
         const favorite = await data.map({ name: `${base}_a` });
@@ -375,7 +375,7 @@ test.describe('Homepage', () => {
         });
     });
 
-    test('A group permission set from the properties panel filters the grid by group', fromScenario('Homepage — Filter Resources by Groups'), async({ page, data }) => {
+    test('A group permission set from the properties panel filters the grid by group', testDetails(fromScenario('Homepage — Filter Resources by Groups'), GLOBAL_STATE), async({ page, data }) => {
         const group = await data.group();
         const shared = await data.map();
         const other = await data.map();
@@ -470,7 +470,7 @@ test.describe('Homepage', () => {
         });
     });
 
-    test('IP ranges are managed and offered as permissions', fromScenario('Homepage — Manage the IP Ranges (@GH-11332)'), async({ page, api, data }) => {
+    test('IP ranges are managed and offered as permissions', testDetails(fromScenario('Homepage — Manage the IP Ranges (@GH-11332)'), GLOBAL_STATE), async({ page, api, data }) => {
         // The CIDR is unique on the instance: a random one keeps clear of the ranges of other tests.
         const cidr = `10.251.${Math.floor(Math.random() * 256)}.0/24`;
         const description = data.name('iprange');
@@ -813,7 +813,7 @@ test.describe('Homepage', () => {
         });
     });
 
-    test('The properties panel adapts to the visitor and edits thumbnail and description', fromScenario('Homepage — Properties panel form homepage'), async({ page, api, data }) => {
+    test('The properties panel adapts to the visitor and edits thumbnail and description', testDetails(fromScenario('Homepage — Properties panel form homepage'), GLOBAL_STATE), async({ page, api, data }) => {
         const map = await data.map({ description: 'Description set by the E2E suite' });
         await data.publish(map);
         await data.details(map, '<p>E2E about text</p>', { everyone: true });
@@ -868,7 +868,7 @@ test.describe('Homepage', () => {
         });
     });
 
-    test('Details written in the About tab are shown to visitors and edited from the viewer', fromScenario('Homepage — Details from Properties panel (@GH-11137 @GH-11136)'), async({ page, data }) => {
+    test('Details written in the About tab are shown to visitors and edited from the viewer', testDetails(fromScenario('Homepage — Details from Properties panel (@GH-11137 @GH-11136)'), GLOBAL_STATE), async({ page, data }) => {
         const map = await data.map();
         await data.publish(map);
         const text = 'Details written by the E2E suite';

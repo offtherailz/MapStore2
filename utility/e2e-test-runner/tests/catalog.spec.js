@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login, logout } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -462,7 +462,7 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         });
     });
 
-    test('Editing services is reserved to the configured roles', fromScenario('Maps/Options/Catalog — Edit Icons (plus sign and pencil) for NON-ADMIN role users (@GH-9974)'), async({ page, data }) => {
+    test('Editing services is reserved to the configured roles', testDetails(fromScenario('Maps/Options/Catalog — Edit Icons (plus sign and pencil) for NON-ADMIN role users (@GH-9974)'), GLOBAL_STATE), async({ page, data }) => {
         const payload = await viewerContextPayload(page, { cfg: { Catalog: { editingAllowedRoles: ['ADMIN'] } } });
         const context = await data.context({ data: payload });
         await data.publish(context);

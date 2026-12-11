@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, describedAs, COUNTER_CHECK } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, describedAs, COUNTER_CHECK, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget, openDropdown } from './helpers/navigation.js';
@@ -251,10 +251,10 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             }
         });
 
-        test('Several attributes of a feature are edited and saved', fromScenario(
+        test('Several attributes of a feature are edited and saved', testDetails(fromScenario(
             'Maps/TOC/Attribute_Table — Edit Attribute Table (@GH-9956 @GH-11489)',
             'Maps/TOC/Attribute_Table — Editing multiple fields in Attribute Table (@GH-10648)'
-        ), async({ page, data }) => {
+        ), GLOBAL_STATE), async({ page, data }) => {
             const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_edit')]) });
 
             await openMapViewer(page, map.id);
@@ -270,7 +270,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
                 .toMatchObject({ category: 'village', population: 25 });
         });
 
-        test('A feature is deleted', fromScenario('Maps/TOC/Attribute_Table — Delete a feature'), async({ page, data }) => {
+        test('A feature is deleted', testDetails(fromScenario('Maps/TOC/Attribute_Table — Delete a feature'), GLOBAL_STATE), async({ page, data }) => {
             const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_edit')]) });
 
             await openMapViewer(page, map.id);
@@ -284,7 +284,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await expect.poll(async() => (await findFeatures('e2e_edit', 'name', name)).length, { timeout: 20000 }).toBe(0);
         });
 
-        test('A new feature is drawn on the map and saved with its attributes', fromScenario('Maps/TOC/Attribute_Table — Create new geometry'), async({ page, data }) => {
+        test('A new feature is drawn on the map and saved with its attributes', testDetails(fromScenario('Maps/TOC/Attribute_Table — Create new geometry'), GLOBAL_STATE), async({ page, data }) => {
             const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_edit')]) });
 
             await openMapViewer(page, map.id);
@@ -312,7 +312,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await deleteFeatures('e2e_areas', 'name', name);
         });
 
-        test('A polygon is drawn snapping to the vertices of its layer and of another one', fromScenario('Maps/TOC/Attribute_Table — Support Editing with snapping (@GH-7869)'), async({ page, data }) => {
+        test('A polygon is drawn snapping to the vertices of its layer and of another one', testDetails(fromScenario('Maps/TOC/Attribute_Table — Support Editing with snapping (@GH-7869)'), GLOBAL_STATE), async({ page, data }) => {
             // The south east corner of the area and the south west one of the building, 0.4 degrees apart.
             const areaCorner = [10.4, 42.0];
             const buildingCorner = [10.8, 42.0];
@@ -438,7 +438,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await deleteFeatures('e2e_types', 'label', label);
         });
 
-        test('Hidden columns are kept with the map', fromScenario('Maps/TOC/Attribute_Table — Configure hidden columns (@GH-9219 @GH-10570)'), async({ page, data }) => {
+        test('Hidden columns are kept with the map', testDetails(fromScenario('Maps/TOC/Attribute_Table — Configure hidden columns (@GH-9219 @GH-10570)'), GLOBAL_STATE), async({ page, data }) => {
             const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_types')]) });
             const body = page.locator('.react-grid-Canvas');
             let resized;
@@ -726,7 +726,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             await deleteFeatures('e2e_types', 'label', label);
         });
 
-        test('A date and a time are edited with their pickers and by typing', fromScenario('Maps/TOC/Attribute_Table — Edit Attribute Table (@GH-9956 @GH-11489)'), async({ page, data }) => {
+        test('A date and a time are edited with their pickers and by typing', testDetails(fromScenario('Maps/TOC/Attribute_Table — Edit Attribute Table (@GH-9956 @GH-11489)'), GLOBAL_STATE), async({ page, data }) => {
             const map = await data.map({ data: mapConfig([background(), fixtureTableLayer('e2e_types')]) });
 
             await openMapViewer(page, map.id);
@@ -903,7 +903,7 @@ describeIfFeature('geoserverIntegration', 'Attribute table', () => {
             }
         });
 
-        test('A table without geometry is browsed and edited', fromScenario('Maps/Options/Catalog — Non-spatial Dataset (@GH-11746)'), async({ page, data }) => {
+        test('A table without geometry is browsed and edited', testDetails(fromScenario('Maps/Options/Catalog — Non-spatial Dataset (@GH-11746)'), GLOBAL_STATE), async({ page, data }) => {
             const map = await data.map({ data: mapConfig([background()]) });
 
             // Added from the WFS catalog, as a user does.

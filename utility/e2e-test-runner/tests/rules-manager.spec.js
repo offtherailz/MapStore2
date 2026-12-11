@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { login } from './helpers/auth.js';
 import { listRules, createRule, deleteTestRules, invalidateCache, createUser, deleteUser, wmsLayerNames, anonymousGetMapType } from './api/geofence.js';
 
@@ -81,7 +81,7 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         await deleteTestRules();
     });
 
-    test('A rule is added from the grid, edited and listed', fromScenario('Rules_Manager — Rules Manager page'), async({ page }) => {
+    test('A rule is added from the grid, edited and listed', testDetails(fromScenario('Rules_Manager — Rules Manager page'), GLOBAL_STATE), async({ page }) => {
         await openRulesManager(page);
         for (const column of ['Role', 'User', 'IP', 'Service', 'Request', 'Workspace', 'Layer', 'Date', 'Access']) {
             await expect(page.locator('.react-grid-HeaderCell').filter({ hasText: new RegExp(`^${column}`) }).first()).toBeVisible();
@@ -109,7 +109,7 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         expect(edited).toMatchObject({ workspace: 'e2e', layer: 'e2e_edit', userName: 'admin' });
     });
 
-    test('The grid lists only the rules matching its filters', fromScenario('Rules_Manager — Rules filtering capabilities'), async({ page }) => {
+    test('The grid lists only the rules matching its filters', testDetails(fromScenario('Rules_Manager — Rules filtering capabilities'), GLOBAL_STATE), async({ page }) => {
         await createRule({ priority: 0, workspace: 'e2e', layer: 'e2e_points', access: 'ALLOW' });
         await createRule({ priority: 1, roleName: 'ADMIN', workspace: 'e2e', layer: 'e2e_edit', access: 'DENY' });
 
@@ -131,7 +131,7 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         await expect(ruleRow(page, 'e2e_edit')).toBeVisible();
     });
 
-    test('A deny rule hides a layer from anonymous users until it allows it', fromScenario('Rules_Manager — Allow/Deny rule'), async({ page }) => {
+    test('A deny rule hides a layer from anonymous users until it allows it', testDetails(fromScenario('Rules_Manager — Allow/Deny rule'), GLOBAL_STATE), async({ page }) => {
         await openRulesManager(page);
         await page.locator('button:has(.glyphicon-plus)').first().click();
         await pick(page, 'Type to search Workspaces', 'e2e');
@@ -154,7 +154,7 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         expect(await anonymousGetMapType()).toMatch(/image\/png/);
     });
 
-    test('A deny rule out of its validity period does not apply', fromScenario('Rules_Manager — Add validity period in a Rule'), async({ page }) => {
+    test('A deny rule out of its validity period does not apply', testDetails(fromScenario('Rules_Manager — Add validity period in a Rule'), GLOBAL_STATE), async({ page }) => {
         const user = { user: 'e2e_rules_user', password: 'E2ePassword1' };
         await deleteUser(user.user);
         await createUser(user.user, user.password);

@@ -370,4 +370,27 @@ function describedAs(text, { issues = [] } = {}) {
  */
 const COUNTER_CHECK = { tag: '@countercheck' };
 
-export { test, expect, describeIfFeature, fromScenario, describedAs, COUNTER_CHECK, THUMBNAIL_DATA_URI };
+/**
+ * What a test does to the instance it runs on, as a tag, to choose the tests to run on an
+ * instance that is not disposable (`--level`, see the testing guide).
+ * - READ_ONLY: nothing is created or changed on the server.
+ * - no level: the test creates resources named `E2E_…` and removes them.
+ * - GLOBAL_STATE: users, groups, IP ranges, extensions, data or settings of a service, or
+ *   anything the removal of the fixtures does not take away.
+ */
+const READ_ONLY = { tag: '@readonly' };
+const GLOBAL_STATE = { tag: '@global' };
+
+/**
+ * Joins details of a test, such as the ones of `fromScenario` and a level.
+ *
+ * @example test('title', testDetails(fromScenario('Feature — Scenario'), GLOBAL_STATE), body)
+ */
+function testDetails(...parts) {
+    return {
+        annotation: parts.flatMap((part) => part.annotation ?? []),
+        tag: parts.flatMap((part) => part.tag ?? [])
+    };
+}
+
+export { test, expect, describeIfFeature, fromScenario, describedAs, testDetails, COUNTER_CHECK, READ_ONLY, GLOBAL_STATE, THUMBNAIL_DATA_URI };

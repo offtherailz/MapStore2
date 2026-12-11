@@ -87,8 +87,10 @@ default. `E2E_FEATURES` lists what the instance has, see the
 feature are skipped. Variables set in the shell win over the file. To keep one file per
 environment, see [environment files](reference.md#environment-files).
 
-The tests create and delete resources, users and groups: do not run them on a production
-instance.
+The tests create and delete resources, users and groups: read
+[what a run does to the instance](#what-a-run-does-to-the-instance) before running them on
+an instance other people use, and never run them on a production instance without
+`--level readonly`.
 
 ```sh
 npm run e2e -- --suites smoke,maps        # the suites named
@@ -99,6 +101,56 @@ npm run e2e -- --list-suites              # the suites and what they check
 
 Without `--suites` or `--all`, `npm run e2e` runs the `defaults` of `suites.json`
 (the `auth` suite).
+
+## What a run does to the instance
+
+The suites are written for a disposable stack. They can be repeated on the same instance
+as many times as needed, but they are not harmless on one that holds real data.
+
+At startup, a run:
+
+- signs in as `MS_USER`, which must be an administrator;
+- deletes every resource, user, group and tag whose name starts with `E2E_`, the IP
+  ranges whose description starts with it, and the extensions named `E2E…`: the
+  leftovers of an interrupted run. Data of the instance with such a name is deleted too.
+
+Then every test creates what it needs, with a name starting with `E2E_`, and deletes it at
+the end, even when it fails. While a run is going, the other users of the instance see
+these resources, some of them public or featured.
+
+Each test has a level, by what it does to the instance:
+
+| Level | Tag | What the test does | Tests |
+| --- | --- | --- | --- |
+| Read only | `@readonly` | Signs in and browses. Nothing is created or changed on the server | 16 |
+| Own data | none | Creates resources named `E2E_…` and removes them | about 330 |
+| Global state | `@global` | Creates users, groups or IP ranges, uploads an extension, edits features, styles or access rules of the GeoServer of `E2E_SERVICES_JSON`, or leaves something the cleanup does not remove | about 57 |
+
+`--level` (or `E2E_LEVEL`) limits a run to a level:
+
+```sh
+npm run e2e -- --all --level readonly   # only the tests that change nothing
+npm run e2e -- --all --level owndata    # everything but the tests tagged @global
+```
+
+With `--level readonly` the cleanup at startup is skipped as well: the run writes nothing.
+
+| Instance | Suggested run |
+| --- | --- |
+| Disposable stack, `e2e:docker` | Everything |
+| Test instance of a project, shared with other people | `--level owndata`, after checking that nothing of the instance is named `E2E_…` |
+| Production | `--level readonly` only |
+
+What the levels do not cover:
+
+- a run that is killed leaves its `E2E_` data until the next run, and the features, styles
+  and access rules written on GeoServer by the `@global` tests are not removed by the
+  cleanup at all;
+- most tests of the GeoServer features expect the layers of the
+  [geoserver profile](#profiles): on another GeoServer they are skipped, by leaving
+  `geoserverIntegration` and `geoserverDb` out of `E2E_FEATURES`;
+- the level is declared by who writes the test. A new test has no tag: tag it `@readonly`
+  or `@global` when it is the case, see [writing a test](writing-a-test.md).
 
 ## Run one file or one test
 

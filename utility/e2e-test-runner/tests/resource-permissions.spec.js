@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { login, logout, expectAccessDenied } from './helpers/auth.js';
 import { supports } from './adapter.js';
 import { openAppTarget, openDropdown } from './helpers/navigation.js';
@@ -163,7 +163,7 @@ for (const type of TYPES) {
             });
         });
 
-        test(`A group with edit permission saves the ${type.label}`, fromScenario(`${type.feature} — Add editing permission on ${type.label} (@GH-12013)`), async({ page, api, data }) => {
+        test(`A group with edit permission saves the ${type.label}`, testDetails(fromScenario(`${type.feature} — Add editing permission on ${type.label} (@GH-12013)`), GLOBAL_STATE), async({ page, api, data }) => {
             const resource = await type.create(data);
             const { member } = await test.step('As admin, give the edit permission to a group, not to everyone', () => shareWithEditingGroup(page, api, data, type, resource));
 
@@ -176,7 +176,7 @@ for (const type of TYPES) {
             });
         });
 
-        test(`A member with edit permission cannot change the permissions of the ${type.label}`, fromScenario(`${type.feature} — Add editing permission on ${type.label} (@GH-12013)`), async({ page, api, data }) => {
+        test(`A member with edit permission cannot change the permissions of the ${type.label}`, testDetails(fromScenario(`${type.feature} — Add editing permission on ${type.label} (@GH-12013)`), GLOBAL_STATE), async({ page, api, data }) => {
             // A member with the Edit permission switches the properties panel to edit mode
             // (containers/ResourceDetails.jsx shows the edit button whenever resource.canEdit),
             // and the Permissions tab then offers Add Permission, the level select and the
@@ -204,7 +204,7 @@ for (const type of TYPES) {
             });
         });
 
-        test(`An IP range permission grants access to the ${type.label} only to matching clients`, fromScenario(`${type.feature} — ${type.label} Permissions with IP range (@GH-11332)`), async({ page, api, data }) => {
+        test(`An IP range permission grants access to the ${type.label} only to matching clients`, testDetails(fromScenario(`${type.feature} — ${type.label} Permissions with IP range (@GH-11332)`), GLOBAL_STATE), async({ page, api, data }) => {
             const resource = await type.create(data);
             const user = await data.user({ password: MEMBER_PASSWORD, reuse: true });
             // The client network cannot change during the test: a range that no client

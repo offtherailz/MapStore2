@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, READ_ONLY, testDetails } from './fixtures.js';
 import { getServiceUrl, hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { FIXTURE_FEATURES, openMapViewer, openLayersDrawer, importFile } from './helpers/map.js';
@@ -91,7 +91,7 @@ test.describe('Map import and export', () => {
         expect(wmcLayers(wmc)).toEqual([{ name: 'e2e:e2e_points', title: 'E2E WMS layer', url: `${getServiceUrl('geoserver')}/wms` }]);
     });
 
-    test('A new map without max extent is exported as WMC', fromScenario('Maps/Options/Export — Export a WMC map when maxExtent is undefined'), async({ page }) => {
+    test('A new map without max extent is exported as WMC', testDetails(fromScenario('Maps/Options/Export — Export a WMC map when maxExtent is undefined'), READ_ONLY), async({ page }) => {
         test.skip(!hasFeature('geoserverIntegration'), 'Requires feature geoserverIntegration');
         // The max extent of a new map comes from configs/new.json, the map configuration the
         // new map starts from (#12553): there it is emptied, and the map holds a WMS layer.

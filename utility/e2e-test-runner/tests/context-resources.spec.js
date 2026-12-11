@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { login, logout } from './helpers/auth.js';
 import { openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
 import {
@@ -102,7 +102,7 @@ test.describe('Application context resources', () => {
         });
     });
 
-    test('A group with edit permission edits the context', fromScenario('Context/CreateDelete — Add editing permission on context'), async({ page, api, data }) => {
+    test('A group with edit permission edits the context', testDetails(fromScenario('Context/CreateDelete — Add editing permission on context'), GLOBAL_STATE), async({ page, api, data }) => {
         const context = await data.context();
         const newTitle = 'E2E title edited by a member';
 
@@ -126,7 +126,7 @@ test.describe('Application context resources', () => {
         });
     });
 
-    test('A member with edit permission cannot change the permissions of the context', fromScenario('Context/CreateDelete — Add editing permission on context'), async({ page, api, data }) => {
+    test('A member with edit permission cannot change the permissions of the context', testDetails(fromScenario('Context/CreateDelete — Add editing permission on context'), GLOBAL_STATE), async({ page, api, data }) => {
         // A member with the Edit permission switches the properties panel of the context card
         // to edit mode (containers/ResourceDetails.jsx shows the edit button whenever
         // resource.canEdit), and the Permissions tab then offers Add Permission, the level
@@ -266,7 +266,7 @@ test.describe('Application context resources', () => {
         });
     });
 
-    test('A map of a context the visitor cannot open is flagged and opens without it', fromScenario('Context/CreateDelete — Create Map Context and User permission (@GH-11140)'), async({ page, api, data }) => {
+    test('A map of a context the visitor cannot open is flagged and opens without it', testDetails(fromScenario('Context/CreateDelete — Create Map Context and User permission (@GH-11140)'), GLOBAL_STATE), async({ page, api, data }) => {
         // Readable by the administrator only: no permission is ever added to the context.
         const context = await data.context({ data: await viewerContextPayload(page) });
         const group = await data.group();

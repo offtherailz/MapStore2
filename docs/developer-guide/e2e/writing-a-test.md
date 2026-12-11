@@ -135,6 +135,20 @@ Most toolbar buttons of the viewers have no accessible name, only a tooltip: sel
 by their icon, as in `button.toc-toolbar-button:has(.glyphicon-wrench)`, not by their
 position.
 
+### Say what the test does to the instance
+
+A test that only signs in and browses is tagged `READ_ONLY`. A test that creates users,
+groups or IP ranges, uploads an extension, writes on a service (features, styles, access
+rules) or leaves something behind is tagged `GLOBAL_STATE`. A test that creates resources
+through the `data` fixture and nothing else needs no tag. The tags choose the tests that
+run on an instance that is not disposable.
+
+```js
+import { test, fromScenario, testDetails, GLOBAL_STATE } from './fixtures.js';
+
+test('Admin creates a user', testDetails(fromScenario('Authentication — Create a user'), GLOBAL_STATE), async({ page }) => {
+```
+
 ## 4. Run it, then run it again
 
 ```sh

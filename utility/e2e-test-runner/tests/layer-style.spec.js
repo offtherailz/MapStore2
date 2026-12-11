@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -265,7 +265,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         await resetStyles(LAYER);
     });
 
-    test('A style is created from a template and edited', fromScenario('Maps/TOC/Layer_style — Add style'), async({ page, data }) => {
+    test('A style is created from a template and edited', testDetails(fromScenario('Maps/TOC/Layer_style — Add style'), GLOBAL_STATE), async({ page, data }) => {
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer(LAYER)]) });
 
         await openMapViewer(page, map.id);
@@ -288,7 +288,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         expect(await styleBody(created)).toMatch(/#0000FF/i);
     });
 
-    test('A style is edited and the map shows the change', fromScenario('Maps/TOC/Layer_style — Edit style'), async({ page, data }) => {
+    test('A style is edited and the map shows the change', testDetails(fromScenario('Maps/TOC/Layer_style — Edit style'), GLOBAL_STATE), async({ page, data }) => {
         await addLayerStyle(LAYER, 'e2e_style_to_edit', pointSld('E2E style to edit', RED));
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer(LAYER, { style: 'e2e:e2e_style_to_edit' })]) });
 
@@ -305,7 +305,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         expect(await styleBody('e2e_style_to_edit')).toMatch(/#0000ff/i);
     });
 
-    test('A style is deleted', fromScenario('Maps/TOC/Layer_style — Delete style'), async({ page, data }) => {
+    test('A style is deleted', testDetails(fromScenario('Maps/TOC/Layer_style — Delete style'), GLOBAL_STATE), async({ page, data }) => {
         await addLayerStyle(LAYER, 'e2e_style_to_delete', pointSld('E2E style to delete', RED));
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer(LAYER)]) });
 
@@ -319,7 +319,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         expect(await layerStyles(LAYER)).not.toContain('e2e_style_to_delete');
     });
 
-    test('The default style is not editable when the context disables it', fromScenario('Maps/TOC/Layer_style — Configure editing default style (@GH-10902)'), async({ page, data }) => {
+    test('The default style is not editable when the context disables it', testDetails(fromScenario('Maps/TOC/Layer_style — Configure editing default style (@GH-10902)'), GLOBAL_STATE), async({ page, data }) => {
         await addLayerStyle(LAYER, 'e2e_default_style', pointSld('E2E default style', RED));
         await setDefaultStyle(LAYER, 'e2e_default_style');
         await addLayerStyle(LAYER, 'e2e_other_style', pointSld('E2E other style', BLUE));
@@ -338,7 +338,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         await styleCard(page, 'E2E default style').click();
         await expect(toolbarButton(page, 'code')).toHaveClass(DISABLED);
     });
-    test('A style rule is applied only to the features of its filter', fromScenario('Maps/TOC/Layer_style — Filter a style rule'), async({ page, data }) => {
+    test('A style rule is applied only to the features of its filter', testDetails(fromScenario('Maps/TOC/Layer_style — Filter a style rule'), GLOBAL_STATE), async({ page, data }) => {
         await addLayerStyle(LAYER, 'e2e_style_filtered', pointSld('E2E style filtered', RED));
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer(LAYER, { style: 'e2e:e2e_style_filtered' })]) });
 
@@ -364,7 +364,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         expect(await styleBody('e2e_style_filtered')).toMatch(/PropertyIsEqualTo[\s\S]*capital/);
     });
 
-    test('A style rule is drawn only between its scale denominators', fromScenario('Maps/TOC/Layer_style — Add scale denominator for style rule'), async({ page, data }) => {
+    test('A style rule is drawn only between its scale denominators', testDetails(fromScenario('Maps/TOC/Layer_style — Add scale denominator for style rule'), GLOBAL_STATE), async({ page, data }) => {
         await addLayerStyle(LAYER, 'e2e_style_scales', pointSld('E2E style scales', RED));
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer(LAYER, { style: 'e2e:e2e_style_scales' })]) });
 
@@ -392,7 +392,7 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         }
     });
 
-    test('A classification style uses custom parameters', fromScenario('Maps/TOC/Layer_style — Thematic layer integration in Visual Style Editor (@GH-803)'), async({ page, data }) => {
+    test('A classification style uses custom parameters', testDetails(fromScenario('Maps/TOC/Layer_style — Thematic layer integration in Visual Style Editor (@GH-803)'), GLOBAL_STATE), async({ page, data }) => {
         await addLayerStyle(LAYER, 'e2e_style_thematic', pointSld('E2E style thematic', RED));
         const map = await data.map({ data: mapConfig([background(), fixtureTableLayer(LAYER, { style: 'e2e:e2e_style_thematic' })]) });
         const params = { params: [{
@@ -427,10 +427,10 @@ describeIfFeature('geoserverIntegration', 'Layer style', () => {
         expect((await styleBody('e2e_style_thematic')).match(/<(\w+:)?Rule>/g)).toHaveLength(5);
     });
 
-    test('Localized styles enabled on a catalog service follow the language of the application', fromScenario('Maps/TOC — Enable/Disable localized layer styles through Catalog tool and Layer Settings'), ({ page, data }) =>
+    test('Localized styles enabled on a catalog service follow the language of the application', testDetails(fromScenario('Maps/TOC — Enable/Disable localized layer styles through Catalog tool and Layer Settings'), GLOBAL_STATE), ({ page, data }) =>
         localizedStyles(page, data, { english: BLUE, german: RED, disabled: BLUE }));
 
-    test.fail('Counter-check: Localized styles draw the cities in green in German', COUNTER_CHECK, ({ page, data }) =>
+    test.fail('Counter-check: Localized styles draw the cities in green in German', testDetails(COUNTER_CHECK, GLOBAL_STATE), ({ page, data }) =>
         localizedStyles(page, data, { english: BLUE, german: '#00ff00', disabled: BLUE }));
 });
 

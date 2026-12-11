@@ -1,11 +1,11 @@
-import { test, expect } from './fixtures.js';
+import { test, expect, READ_ONLY } from './fixtures.js';
 import { openAppTarget } from './helpers/navigation.js';
 
 /**
  * Smoke suite — data-agnostic, runs on clean or pre-populated instances.
  */
 test.describe('Smoke', () => {
-    test('Homepage is available and main controls are rendered', async({ page }) => {
+    test('Homepage is available and main controls are rendered', READ_ONLY, async({ page }) => {
         await test.step('Open homepage', async() => {
             await openAppTarget(page, '#/');
         });

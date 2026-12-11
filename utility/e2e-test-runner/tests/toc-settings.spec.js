@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, logout } from './helpers/auth.js';
 import { openAppTarget, openDropdown } from './helpers/navigation.js';
@@ -400,7 +400,7 @@ describeIfFeature('geoserverIntegration', 'Table of contents settings', () => {
         });
     });
 
-    test('Editing is offered only to the allowed groups', fromScenario('Maps/TOC — Include editing support to allowed user groups (@GH-9179)'), async({ page, api, data }) => {
+    test('Editing is offered only to the allowed groups', testDetails(fromScenario('Maps/TOC — Include editing support to allowed user groups (@GH-9179)'), GLOBAL_STATE), async({ page, api, data }) => {
         const group = await data.group();
         const password = 'E2ePassword!1';
         const member = await data.user({ password });

@@ -111,7 +111,8 @@ async function globalSetup() {
     await adapter.beforeSetup?.();
     await checkAdministrator();
     // E2E_KEEP_FIXTURES leaves the fixtures of a run that is still going on the same instance.
-    if (!process.env.E2E_KEEP_FIXTURES) {
+    // A read-only run changes nothing on the instance, leftovers included.
+    if (!process.env.E2E_KEEP_FIXTURES && process.env.E2E_LEVEL !== 'readonly') {
         await cleanFixtures();
         await cleanExtensions();
     }

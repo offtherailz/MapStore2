@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, READ_ONLY, testDetails } from './fixtures.js';
 import { config } from './config.js';
 import { adapter } from './adapter.js';
 import { ACCOUNT_MENU, login, logout, closeLoginDialog, formLogin, loginRejected, openAccountMenu, readAccountInfo } from './helpers/auth.js';
@@ -79,7 +79,7 @@ test.describe('Accounts', () => {
         await login(page);
     });
 
-    test('User manager lists the accounts of the instance', async({ page }) => {
+    test('User manager lists the accounts of the instance', READ_ONLY, async({ page }) => {
         await openUserManager(page);
 
         await expect(page.getByText(/\d+ Users found/)).toBeVisible({ timeout: 20000 });
@@ -91,7 +91,7 @@ test.describe('Accounts', () => {
         await expect(page.getByText(/^[1-9]\d* Users? found$/)).toBeVisible({ timeout: 20000 });
     });
 
-    test('A user created through the API is listed and can sign in', async({ page, data }) => {
+    test('A user created through the API is listed and can sign in', GLOBAL_STATE, async({ page, data }) => {
         const password = 'E2ePassword!1';
         const user = await data.user({ password });
 
@@ -110,7 +110,7 @@ test.describe('Accounts', () => {
         });
     });
 
-    test('Admin creates a user from the manager, then edits its attributes and groups', fromScenario('Authentication — Create an user', 'Authentication — Update user information'), async({ page, api, data }) => {
+    test('Admin creates a user from the manager, then edits its attributes and groups', testDetails(fromScenario('Authentication — Create an user', 'Authentication — Update user information'), GLOBAL_STATE), async({ page, api, data }) => {
         const name = data.name('user');
         const password = 'E2ePassword!1';
         const email = `${name.toLowerCase()}@example.com`;
@@ -163,7 +163,7 @@ test.describe('Accounts', () => {
         });
     });
 
-    test('A standard user changes its own password from the account menu', async({ page, data }) => {
+    test('A standard user changes its own password from the account menu', GLOBAL_STATE, async({ page, data }) => {
         const password = 'E2ePassword!1';
         const newPassword = 'E2eChanged!2';
         const user = await data.user({ password });
@@ -191,7 +191,7 @@ test.describe('Accounts', () => {
         });
     });
 
-    test('A standard user signs in and out', fromScenario('Authentication — Login/logout as user'), async({ page, data }) => {
+    test('A standard user signs in and out', testDetails(fromScenario('Authentication — Login/logout as user'), GLOBAL_STATE), async({ page, data }) => {
         test.skip(Boolean(adapter.login), 'The project signs in without the MapStore login form');
         const password = 'E2ePassword!1';
         const user = await data.user({ password });
@@ -221,7 +221,7 @@ test.describe('Accounts', () => {
         });
     });
 
-    test('Admin deletes a user from the manager', fromScenario('Authentication — Delete a user'), async({ page, api, data }) => {
+    test('Admin deletes a user from the manager', testDetails(fromScenario('Authentication — Delete a user'), GLOBAL_STATE), async({ page, api, data }) => {
         const user = await data.user();
 
         await openUserManager(page);
@@ -234,11 +234,11 @@ test.describe('Accounts', () => {
         expect((await api.findUsers(user.name)).filter((entry) => entry.name === user.name)).toHaveLength(0);
     });
 
-    test('Admin creates a group, adds a note and deletes it', fromScenario(
+    test('Admin creates a group, adds a note and deletes it', testDetails(fromScenario(
         'Authentication — Create a group',
         'Authentication — Add group attribute (@GH-7874)',
         'Authentication — Delete a group'
-    ), async({ page, api, data }) => {
+    ), GLOBAL_STATE), async({ page, api, data }) => {
         const groupName = data.name('group');
         const note = 'Written by the E2E suite';
         const dialog = page.locator('[role="dialog"]').filter({ has: page.locator('input[name="groupName"]') });
@@ -283,7 +283,7 @@ test.describe('Accounts', () => {
         });
     });
 
-    test('A long group name added to a user shows in a tooltip', fromScenario('Authentication — Add user to a group (@GH-10753)'), async({ page, data }) => {
+    test('A long group name added to a user shows in a tooltip', testDetails(fromScenario('Authentication — Add user to a group (@GH-10753)'), GLOBAL_STATE), async({ page, data }) => {
         const user = await data.user();
         const group = await data.group({ groupName: data.name('LONG_NAME_GROUUUUUUUUUUUUUP') });
         const dialog = page.locator('[role="dialog"]').filter({ has: page.locator('#userDetails-tabs') });
@@ -302,7 +302,7 @@ test.describe('Accounts', () => {
             .toBeVisible({ timeout: 10000 });
     });
 
-    test('The user details hide the groups when the Login plugin is set so', fromScenario('Authentication — No list of associated groups of logged in user from the User Details'), async({ page, api, data }) => {
+    test('The user details hide the groups when the Login plugin is set so', testDetails(fromScenario('Authentication — No list of associated groups of logged in user from the User Details'), GLOBAL_STATE), async({ page, api, data }) => {
         const password = 'E2ePassword!1';
         const user = await data.user({ password });
         const group = await data.group();

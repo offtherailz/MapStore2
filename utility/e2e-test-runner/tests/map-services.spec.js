@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, READ_ONLY, testDetails } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { FIXTURE_LAYER_NAME, FIXTURE_FEATURES, fixtureLayer, mapConfig, openMapViewer } from './helpers/map.js';
@@ -102,7 +102,7 @@ describeIfFeature('geoserverIntegration', 'Map services', () => {
         await login(page);
     });
 
-    test('A default background of a new map is selected and drawn', fromScenario('Maps/Options/Backgrounds — View and select backgrounds'), async({ page }) => {
+    test('A default background of a new map is selected and drawn', testDetails(fromScenario('Maps/Options/Backgrounds — View and select backgrounds'), READ_ONLY), async({ page }) => {
         await routeNewMapBackgrounds(page);
         const selector = page.locator('.ms-background-selector');
         const preview = selector.locator('.ms-background-selector-preview img');

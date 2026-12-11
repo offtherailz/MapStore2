@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, GLOBAL_STATE, READ_ONLY, testDetails } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login, ensureSignedIn } from './helpers/auth.js';
 import { openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
@@ -37,7 +37,7 @@ test.describe('Application contexts', () => {
         await login(page);
     });
 
-    test('Context creator opens on the general settings step', async({ page }) => {
+    test('Context creator opens on the general settings step', READ_ONLY, async({ page }) => {
         await openContextCreator(page);
 
         for (const step of STEPS) {
@@ -154,7 +154,7 @@ test.describe('Application contexts', () => {
         });
     });
 
-    test('An uploaded extension is used by a context and then removed', fromScenario('Context/Extension — Add an extension'), async({ page, api, data }) => {
+    test('An uploaded extension is used by a context and then removed', testDetails(fromScenario('Context/Extension — Add an extension'), GLOBAL_STATE), async({ page, api, data }) => {
         test.skip(!hasFeature('extensions'), 'Requires feature extensions');
         const extensionName = `E2EExtension${Math.random().toString(36).slice(2, 8)}`;
         const extensions = await createExtensionsClient();

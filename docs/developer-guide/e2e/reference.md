@@ -31,6 +31,7 @@ Paths without a folder are relative to `utility/e2e-test-runner`.
 | `E2E_HOME_HASH` | `#/` | Hash of the home page |
 | `E2E_VIEWPORT` | `1280x720` | Window size, `<width>x<height>`. The suites expect a map of 1280x638 px: a project with a taller header adds the difference to the height |
 | `E2E_SLOWMO` | `0` | Milliseconds to wait after every action of the browser, to follow a run with `--headed`. Each test keeps its timeout of 60 seconds |
+| `E2E_LEVEL` | | `readonly` or `owndata`: what `--level` sets. With `readonly` the leftovers are not removed at startup |
 | `E2E_KEEP_FIXTURES` | | When set, the `E2E_*` leftovers are not removed at startup. For an instance another run is using |
 | `CI` | | When set, a failed test is retried twice and `test.only` is an error |
 
@@ -97,6 +98,7 @@ variables of this page reach the tests unchanged.
 | `--list-suites` | Print the suites and what they check, run nothing |
 | `--list` | Print the selected tests, run nothing |
 | `--grep <text>` | Only the tests whose title matches |
+| `--level <level>` | `readonly`: only the tests that change nothing on the instance. `owndata`: every test but the ones tagged `@global`. See [what a run does to the instance](testing-guide.md#what-a-run-does-to-the-instance) |
 | `--project <name>` | Playwright project. The runner defines `chromium` only |
 | `--headed` | Show the browser |
 | `--ui` | Open the interactive mode of Playwright |

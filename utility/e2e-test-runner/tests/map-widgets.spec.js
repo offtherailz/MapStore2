@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, THUMBNAIL_DATA_URI, GLOBAL_STATE, testDetails } from './fixtures.js';
 import { hasFeature, hasKnownIssue, getServiceUrl } from './config.js';
 import { login } from './helpers/auth.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton, FIXTURE_LAYER_TITLE, FIXTURE_FEATURES } from './helpers/map.js';
@@ -714,7 +714,7 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
             await deleteFeatures('e2e_edit', 'name', name);
         });
 
-        test('Empty values of a chart are excluded or labelled', fromScenario('Maps/TOC/Widget — NULL values in Chart Widget (@GH-11529)'), async({ page, data }) => {
+        test('Empty values of a chart are excluded or labelled', testDetails(fromScenario('Maps/TOC/Widget — NULL values in Chart Widget (@GH-11529)'), GLOBAL_STATE), async({ page, data }) => {
             await openMap(page, data, [fixtureTableLayer('e2e_edit')]);
             await newWidget(page, 'Chart', 'e2e_edit');
             await selectComboByLabel(page, 'X Attribute', 'category');
