@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, fromGuide } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget, moveAwayFromTooltips } from './helpers/navigation.js';
@@ -6,6 +6,7 @@ import { saveFromViewer } from './helpers/details.js';
 import {
     FIXTURE_FEATURES,
     FIXTURE_LAYER_TITLE,
+    fixtureLayer,
     mapConfig,
     openMapViewer,
     openLayersDrawer,
@@ -149,6 +150,36 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
             await page.getByRole('dialog').filter({ hasText: 'Do you really want to delete this layer?' })
                 .getByRole('button', { name: 'Delete' }).click();
             await expect(page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE })).toHaveCount(0);
+        });
+    });
+
+    test('A group is removed with the layers it holds', fromGuide('toc.md', 'Group Settings and Toolbar'), async({ page, api, data }) => {
+        const config = mapConfig([fixtureLayer({ group: 'e2e_group' }), fixtureLayer({ id: 'e2e_kept', title: 'E2E kept layer' })]);
+        config.map.groups = [{ id: 'e2e_group', title: 'E2E group', expanded: true }];
+        const map = await data.map({ data: config });
+        const group = page.locator('.ms-node-group').filter({ hasText: 'E2E group' });
+        const layers = page.locator('.ms-node-layer');
+
+        await openMapViewer(page, map.id);
+        await openLayersDrawer(page);
+        await expect(layers).toHaveCount(2);
+
+        await test.step('Select the group and remove it', async() => {
+            await selectGroup(page, group.first());
+            await layerToolbarButton(page, 'trash').click();
+            await page.getByRole('dialog').getByRole('button', { name: /^(Delete|Remove|OK|Yes)$/ }).click();
+        });
+
+        await test.step('Check: the group and its layer are gone, the other layer stays', async() => {
+            await expect(group).toHaveCount(0);
+            await expect(layers).toHaveText([/E2E kept layer/]);
+        });
+
+        await test.step('Check: the saved map holds the other layer only', async() => {
+            await saveFromViewer(page);
+            const saved = (await api.getData(map.id)).map;
+            expect(saved.layers.filter((layer) => layer.group !== 'background').map((layer) => layer.title)).toEqual(['E2E kept layer']);
+            expect((saved.groups ?? []).map((item) => item.id)).not.toContain('e2e_group');
         });
     });
 
