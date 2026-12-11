@@ -251,6 +251,62 @@ describeIfFeature('printing', 'Printing', () => {
         expect(printed.geometry.coordinates[0]).toHaveLength(4);
     });
 
+    test('The feature highlighted by the geoprocessing tool is printed with the overlays', fromScenario('Maps/Options/Print — Print layer when visibility property is null | undefined (@GH-9995)'), async({ page, data }) => {
+        const background = { ...fixtureLayer({ url: INTERNAL_WMS, search: undefined }), id: 'e2e_background', title: 'E2E background', group: 'background' };
+        const areas = { ...fixtureLayer({ url: INTERNAL_WMS }), name: 'e2e:e2e_areas', title: 'e2e_areas', search: { type: 'wfs', url: `${INTERNAL_GEOSERVER}/wfs` } };
+        const context = await data.context({ data: await viewerContextPayload(page, {
+            layers: [background, areas],
+            cfg: { Print: { overlayLayersOptions: { enabled: true } } },
+            plugins: [{ name: 'GeoProcessing', cfg: { wpsUrl: `${getServiceUrl('geoserver')}/wps` } }]
+        }) });
+        await openAppTarget(page, `#/context/${context.name}`);
+        await expect(page.locator('.ms-drawer-menu-button')).toBeVisible({ timeout: 30000 });
+
+        await test.step('The area is chosen as source feature of the geoprocessing tool', async() => {
+            const dropdown = (label) => page.getByText(label, { exact: true }).locator('xpath=following::div[contains(@class,"Select-control")][1]');
+            await page.locator('button:has(.glyphicon-globe-settings)').first().click();
+            await dropdown('Source Layer').click();
+            await page.locator('.Select-menu-outer').getByText('e2e_areas', { exact: true }).click();
+            // The list opens once the features of the layer are loaded.
+            const option = page.locator('.Select-menu-outer .Select-option').first();
+            await expect(async() => {
+                if (!await option.isVisible()) {
+                    await dropdown('Source Feature').locator('.Select-arrow-zone').click();
+                }
+                await expect(option).toBeVisible({ timeout: 2000 });
+            }).toPass({ timeout: 30000 });
+            await option.click();
+            await expect(dropdown('Source Feature').locator('.Select-value-label')).toBeVisible();
+        });
+
+        // The outline of the fixture area, in the projection of the map.
+        const [west, south] = toMercator(10.0, 42.0);
+        const [east, north] = toMercator(10.4, 42.4);
+        const highlighted = (spec) => spec.layers.flatMap((printLayer) => printLayer.geoJson?.features ?? [])
+            .filter((feature) => /Polygon|LineString/.test(feature.geometry?.type ?? ''))
+            .filter((feature) => {
+                const points = feature.geometry.coordinates.flat(Infinity);
+                const xs = points.filter((_, index) => index % 2 === 0);
+                const ys = points.filter((_, index) => index % 2 === 1);
+
+                return Math.abs(Math.min(...xs) - west) < 5 && Math.abs(Math.max(...xs) - east) < 5
+                    && Math.abs(Math.min(...ys) - south) < 5 && Math.abs(Math.max(...ys) - north) < 5;
+            });
+
+        const panel = await openPrint(page);
+        await test.step('Check: without the overlays the highlight is left out', async() => {
+            const { spec } = await printPdf(page);
+            expect(highlighted(spec)).toHaveLength(0);
+            await backToSettings(page);
+        });
+
+        await test.step('Check: with "Include overlays" the outline of the area is printed', async() => {
+            await panel.getByText('Include overlays').click();
+            const { spec } = await printPdf(page);
+            expect(highlighted(spec)).toHaveLength(1);
+        });
+    });
+
     test('A map is printed to PDF', fromScenario('Maps/Options/Print — Print a map'), async({ page, data }) => {
         const layer = fixtureLayer({ url: INTERNAL_WMS, search: undefined });
         const background = { ...layer, id: 'e2e_background', title: 'E2E background', group: 'background' };
