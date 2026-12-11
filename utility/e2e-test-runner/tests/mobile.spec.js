@@ -3,6 +3,7 @@ import { test, expect, fromScenario, COUNTER_CHECK } from './fixtures.js';
 import { homeUrlPattern, openAppTarget } from './helpers/navigation.js';
 import { findCard } from './helpers/context.js';
 import { mapConfig } from './helpers/map.js';
+import { servedLocalConfig } from './helpers/localConfig.js';
 
 // MapStore picks the mobile viewer from the user agent, so a small window is not enough:
 // the tests run as a phone. The browser stays the one of the project.
@@ -39,6 +40,8 @@ async function openMapFromHomepage(page, map) {
  * @param {number} expected.arrowsOfSingleWidget arrows of the widget of a map that has only one
  */
 async function browseWidgetsOnPhone(page, data, { afterLeftArrow, arrowsOfSingleWidget }) {
+    const mobilePlugins = (await servedLocalConfig(page)).plugins?.mobile ?? [];
+    test.skip(!mobilePlugins.some((plugin) => (plugin?.name ?? plugin) === 'Widgets'), 'No widgets in the mobile viewer here');
     const three = await data.map({ data: mapWithTextWidgets(3) });
     const single = await data.map({ data: mapWithTextWidgets(1) });
     await data.publish(three);

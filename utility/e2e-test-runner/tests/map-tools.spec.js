@@ -137,7 +137,9 @@ async function mouseCoordinatesInCustomCrs(page, data, expected) {
                 showLabels: true,
                 showToggle: true,
                 filterAllowedCRS: ['EPSG:4258'],
-                additionalCRS: { 'EPSG:3857': { label: 'WEB MERCATOR' }, 'EPSG:4326': { label: 'WGS84' }, 'EPSG:4258': { label: 'ETRS89' } }
+                additionalCRS: { 'EPSG:3857': { label: 'WEB MERCATOR' }, 'EPSG:4326': { label: 'WGS84' }, 'EPSG:4258': { label: 'ETRS89' } },
+                // a list of the instance would replace the two options above
+                availableProjections: undefined
             }), 'CRSSelector', {
                 availableProjections: [
                     { value: 'EPSG:4326', label: 'WGS84' },
@@ -261,13 +263,18 @@ async function dynamicProjection(page, data, expected) {
 
     await test.step('Update the CRSSelector config on localConfig.json with the address of a GeoServer', async() => {
         requested = await stubGeoServerCrs(page);
-        await routeLocalConfig(page, (localConfig) => withPluginCfg(localConfig, 'CRSSelector', {
-            projectionDefsEndpoint: CRS_ENDPOINT,
-            allowedRoles: ['ADMIN'],
-            availableProjections: [
-                { value: 'EPSG:4326', label: 'EPSG:4326' },
-                { value: 'EPSG:3857', label: 'EPSG:3857' }
-            ]
+        // The settings list the projections defined in localConfig too: the ones of the
+        // instance are left out, so that the list holds the two configured here.
+        await routeLocalConfig(page, (localConfig) => ({
+            ...withPluginCfg(localConfig, 'CRSSelector', {
+                projectionDefsEndpoint: CRS_ENDPOINT,
+                allowedRoles: ['ADMIN'],
+                availableProjections: [
+                    { value: 'EPSG:4326', label: 'EPSG:4326' },
+                    { value: 'EPSG:3857', label: 'EPSG:3857' }
+                ]
+            }),
+            projectionDefs: []
         }));
         await page.goto('about:blank');
     });

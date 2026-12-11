@@ -5,6 +5,7 @@ import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
 import { fixtureLayer, fixtureTableLayer, mapConfig, openMapViewer, openLayersDrawer, selectLayerNode, layerToolbarButton } from './helpers/map.js';
 import { viewerContextPayload } from './helpers/content.js';
 import { saveFromViewer } from './helpers/details.js';
+import { servedLocalConfig } from './helpers/localConfig.js';
 import { switchLanguage } from './helpers/language.js';
 import { mapPixels } from './helpers/pixels.js';
 import { authorizeGeoServerRest, addLayerStyle, setDefaultStyle, layerStyles, styleBody, resetStyles } from './api/geoserver.js';
@@ -142,6 +143,7 @@ const LAYER_TITLE = 'e2e_points';
  * in English, `german` in German, `disabled` in German with the option of the layer off
  */
 async function localizedStyles(page, data, expected) {
+    test.skip(!(await servedLocalConfig(page)).localizedLayerStyles, 'Localized styles are not configured here');
     await addLayerStyle(LAYER, 'e2e_localized', localizedSld());
     await setDefaultStyle(LAYER, 'e2e_localized');
     const map = await data.map({ data: mapConfig([]) });
