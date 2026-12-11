@@ -27,8 +27,16 @@ function dropdown(page, label) {
 
 /** Picks the first feature the dropdown under a label lists. */
 async function pickFirstFeature(page, label) {
-    await dropdown(page, label).locator('.Select-arrow-zone').click();
-    await page.locator('.Select-menu-outer .Select-option').first().click();
+    // The list opens once the features of the layer are loaded.
+    const option = page.locator('.Select-menu-outer .Select-option').first();
+    await expect(async() => {
+        if (!await option.isVisible()) {
+            await dropdown(page, label).locator('.Select-arrow-zone').click();
+        }
+        await expect(option).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 30000 });
+    await option.click();
+    await expect(dropdown(page, label).locator('.Select-value-label')).toBeVisible();
 }
 
 /** Bodies of the WPS Execute requests sent from now on. */
