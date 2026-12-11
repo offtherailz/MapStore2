@@ -443,6 +443,14 @@
       "files": [
         "tests/rules-manager.spec.js"
       ]
+    },
+    "geoprocessing": {
+      "title": "Geoprocessing",
+      "why": "Verify that the buffer and the intersection of the geoprocessing tool run on GeoServer and add their result to the map.",
+      "active": true,
+      "files": [
+        "tests/geoprocessing.spec.js"
+      ]
     }
   }
 }
