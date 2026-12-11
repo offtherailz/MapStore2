@@ -85,7 +85,19 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
         await layerToolbarButton(page, 'wrench').click();
         await page.locator('a:has(.glyphicon-map-marker)').filter({ visible: true }).first().click();
     };
-    const closeSettings = (page) => page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+    /** Closes the settings and the layers drawer, which covers the left part of the map. */
+    const closeSettings = async(page) => {
+        await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+        const firstNode = page.locator('.ms-node').first();
+        const nodeX = async() => (await firstNode.boundingBox())?.x ?? -1;
+        // The drawer is closed once the panel of the settings has left it.
+        await expect(async() => {
+            if (await nodeX() >= 0) {
+                await page.getByRole('navigation').locator('button:has(.glyphicon-1-close)').first().click({ timeout: 2000 });
+            }
+            expect(await nodeX()).toBeLessThan(0);
+        }).toPass({ timeout: 20000 });
+    };
 
     test('A layer with identify disabled is not queried', fromGuide('layer-settings.md', 'Feature Info Form'), async({ page, data }) => {
         const map = await data.map({ data: romeMap([background(), fixtureLayer()]) });
@@ -104,8 +116,14 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
         });
 
         await test.step('Check: a click on the same feature sends no request and shows nothing', async() => {
-            await page.mouse.click(...await center(page));
-            await expect(identifyPanel(page)).not.toHaveClass(/identify-active/, { timeout: 10000 });
+            const [x, y] = await center(page);
+            // Nothing lies over the map where the click goes.
+            expect(await page.evaluate((point) => !!document.elementFromPoint(...point)?.closest('.ol-viewport'), [x, y])).toBe(true);
+            // A request would leave within moments of the click: none does in five seconds.
+            const queried = page.waitForRequest((request) => /request=GetFeatureInfo/i.test(request.url()), { timeout: 5000 }).then(() => true, () => false);
+            await page.mouse.click(x, y);
+            expect(await queried).toBe(false);
+            await expect(identifyPanel(page)).not.toHaveClass(/identify-active/);
             await expect(page.getByText('Roma')).toHaveCount(0);
             expect(queries).toHaveLength(1);
         });
