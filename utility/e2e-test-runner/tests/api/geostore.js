@@ -136,16 +136,6 @@ async function createGeoStoreClient({ username, password, baseURL } = {}) {
         };
     }
 
-    /**
-     * @param {number} id
-     * @param {string} newPassword
-     */
-    async function changePassword(id, newPassword) {
-        await expectOk(await context.put(`users/user/${id}`, {
-            data: { User: { id, newPassword } }
-        }), `change password of user ${id}`);
-    }
-
     async function findUsers(textSearch = FIXTURE_PREFIX) {
         // Wildcards are explicit: some GeoStore versions match the bare text exactly.
         return extractList(await json(`extjs/search/users/*${encodeURIComponent(textSearch)}*`), 'User');
@@ -417,7 +407,6 @@ async function createGeoStoreClient({ username, password, baseURL } = {}) {
         whoAmI,
         createUser,
         getUser,
-        changePassword,
         findUsers,
         deleteUser,
         createGroup,

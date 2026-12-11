@@ -42,31 +42,6 @@ async function authenticate(username, password) {
     }
 }
 
-/**
- * Disposable stacks built from a version that still seeded admin/admin ignore
- * INITIAL_ADMIN_PASSWORD. Their administrator is moved to the configured password,
- * so the suites use the same credentials on every version.
- */
-async function adoptLegacyAdministrator() {
-    const legacy = await authenticate(config.adminUser, config.legacyAdminPassword);
-
-    if (legacy.status !== 200) {
-        return false;
-    }
-
-    const client = await createGeoStoreClient({ username: config.adminUser, password: config.legacyAdminPassword });
-
-    try {
-        await client.changePassword(legacy.id, config.adminPassword);
-    } finally {
-        await client.dispose();
-    }
-
-    console.log(`[e2e] '${config.adminUser}' still had the former default password: changed to MS_PASSWORD`);
-
-    return true;
-}
-
 async function checkAdministrator() {
     if (!config.adminPassword) {
         throw new Error(
@@ -85,10 +60,6 @@ async function checkAdministrator() {
         // Some user stores (LDAP direct) do not expose the details endpoint: the
         // login suites are then the ones that tell whether the credentials work.
         console.warn(`[e2e] administrator check inconclusive (HTTP ${status}), continuing`);
-        return;
-    }
-
-    if (config.legacyAdminPassword && await adoptLegacyAdministrator()) {
         return;
     }
 

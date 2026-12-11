@@ -83,10 +83,6 @@ identities. `MS_USER`, `MS_PASSWORD`, `MS_USER_STANDARD`, `MS_PASSWORD_STANDARD`
 `E2E_IDENTITIES_JSON` set in the shell replace the values of the profile. The other
 variables of this page reach the tests unchanged.
 
-The script sets `E2E_LEGACY_ADMIN_PASSWORD` on the stacks with a database user store. When
-the image still creates `admin`/`admin`, the runner changes that password to `MS_PASSWORD`
-before the tests. Do not set it elsewhere.
-
 ## Command line
 
 ### Runner

@@ -114,10 +114,8 @@ done
 # database. Compose reads it from the environment (see the profile overlays).
 export INITIAL_ADMIN_PASSWORD="${INITIAL_ADMIN_PASSWORD:-changeme-e2e-admin-pw-123}"
 
-# Profiles with a DB user store log in as that administrator. Versions released
-# before INITIAL_ADMIN_PASSWORD still seed admin/admin: on these disposable stacks
-# the global setup moves it to INITIAL_ADMIN_PASSWORD.
-DB_ADMIN_ENV="MS_USER=admin MS_PASSWORD=${INITIAL_ADMIN_PASSWORD} E2E_LEGACY_ADMIN_PASSWORD=admin"
+# Profiles with a DB user store log in as that administrator.
+DB_ADMIN_ENV="MS_USER=admin MS_PASSWORD=${INITIAL_ADMIN_PASSWORD}"
 
 # ── profile definitions ───────────────────────────────────────────────────────
 #   Each profile specifies:

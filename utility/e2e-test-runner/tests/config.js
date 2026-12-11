@@ -102,10 +102,7 @@ const environment = {
 const config = {
     baseURL: environment.baseURL,
     adminUser: environment.admin.username,
-    adminPassword: environment.admin.password,
-    // Former default password of the administrator. Set only by the Docker runner
-    // for disposable stacks built from versions that still seeded admin/admin.
-    legacyAdminPassword: process.env.E2E_LEGACY_ADMIN_PASSWORD ?? ''
+    adminPassword: environment.admin.password
 };
 
 function hasKnownIssue(name) {
