@@ -360,6 +360,17 @@ function describedAs(text, { issues = [] } = {}) {
 }
 
 /**
+ * Records the page of the user guide a test follows, for the tests written from the
+ * documentation instead of a manual scenario.
+ *
+ * @param {string} page file of docs/user-guide, e.g. 'navigation-toolbar.md'
+ * @param {string} [section] heading of the page
+ */
+function fromGuide(page, section) {
+    return { annotation: [{ type: 'guide', description: `docs/user-guide/${page}${section ? ` — ${section}` : ''}` }] };
+}
+
+/**
  * Details of the counter-check of a test: its steps again, with an expectation that is
  * wrong on purpose. A counter-check is declared with `test.fail`, because it must fail,
  * and a failure is its success: it shows that the test it mirrors does check what it
@@ -393,4 +404,4 @@ function testDetails(...parts) {
     };
 }
 
-export { test, expect, describeIfFeature, fromScenario, describedAs, testDetails, COUNTER_CHECK, READ_ONLY, GLOBAL_STATE, THUMBNAIL_DATA_URI };
+export { test, expect, describeIfFeature, fromScenario, fromGuide, describedAs, testDetails, COUNTER_CHECK, READ_ONLY, GLOBAL_STATE, THUMBNAIL_DATA_URI };

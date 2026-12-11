@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, COUNTER_CHECK, READ_ONLY, testDetails } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, fromGuide, COUNTER_CHECK, READ_ONLY, testDetails } from './fixtures.js';
 import { hasFeature } from './config.js';
 import { login } from './helpers/auth.js';
 import { homeUrlPattern, moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -384,6 +384,36 @@ describeIfFeature('geoserverIntegration', 'Map tools', () => {
         await test.step('Zoom out', async() => {
             await page.locator('button.square-button.btn-primary:has(.glyphicon-minus)').click();
             await expect(zoomSelect(page)).toHaveValue('5');
+        });
+    });
+
+    test('Go back and go forward step through the views of the map', fromGuide('navigation-toolbar.md', 'Zooming tools'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig() });
+        const zoomIn = page.locator('button.square-button.btn-primary:has(.glyphicon-plus)');
+        const back = page.locator('button:has(.glyphicon-1-screen-backward)');
+        const forward = page.locator('button:has(.glyphicon-1-screen-forward)');
+
+        await openMapViewer(page, map.id);
+        await expect(zoomSelect(page)).toHaveValue('5');
+        await zoomIn.click();
+        await expect(zoomSelect(page)).toHaveValue('6');
+        await zoomIn.click();
+        await expect(zoomSelect(page)).toHaveValue('7');
+
+        await test.step('Check: go back returns to the previous views, one at a time', async() => {
+            // The two buttons are among the ones the toolbar keeps folded.
+            await page.locator('button:has(.glyphicon-option-horizontal)').click();
+            await back.click();
+            await expect(zoomSelect(page)).toHaveValue('6');
+            await back.click();
+            await expect(zoomSelect(page)).toHaveValue('5');
+        });
+
+        await test.step('Check: go forward brings the views back', async() => {
+            await forward.click();
+            await expect(zoomSelect(page)).toHaveValue('6');
+            await forward.click();
+            await expect(zoomSelect(page)).toHaveValue('7');
         });
     });
 
