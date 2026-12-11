@@ -21,10 +21,13 @@ async function createRule(rule) {
     return Number(await rest('POST', '/geofence/rules', JSON.stringify({ Rule: rule })));
 }
 
-/** Removes every rule but the base one. */
+/** Workspace of the layers of the tests: their rules are all about it. */
+const TEST_WORKSPACE = 'e2e';
+
+/** Removes the rules of the workspace of the tests: the other rules of GeoFence stay. */
 async function deleteTestRules() {
-    for (const { id, priority } of await listRules()) {
-        if (priority !== BASE_RULE_PRIORITY) {
+    for (const { id, priority, workspace } of await listRules()) {
+        if (priority !== BASE_RULE_PRIORITY && workspace === TEST_WORKSPACE) {
             await rest('DELETE', `/geofence/rules/id/${id}`);
         }
     }
