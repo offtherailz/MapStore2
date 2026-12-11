@@ -85,19 +85,8 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
         await layerToolbarButton(page, 'wrench').click();
         await page.locator('a:has(.glyphicon-map-marker)').filter({ visible: true }).first().click();
     };
-    /** Closes the settings and the layers drawer, which covers the left part of the map. */
-    const closeSettings = async(page) => {
-        await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
-        const firstNode = page.locator('.ms-node').first();
-        const nodeX = async() => (await firstNode.boundingBox())?.x ?? -1;
-        // The drawer is closed once the panel of the settings has left it.
-        await expect(async() => {
-            if (await nodeX() >= 0) {
-                await page.getByRole('navigation').locator('button:has(.glyphicon-1-close)').first().click({ timeout: 2000 });
-            }
-            expect(await nodeX()).toBeLessThan(0);
-        }).toPass({ timeout: 20000 });
-    };
+    /** Closes the settings: the layers drawer stays open on the left, clear of the centre of the map. */
+    const closeSettings = (page) => page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
 
     test('A layer with identify disabled is not queried', fromGuide('layer-settings.md', 'Feature Info Form'), async({ page, data }) => {
         const map = await data.map({ data: romeMap([background(), fixtureLayer()]) });
@@ -108,6 +97,9 @@ describeIfFeature('geoserverIntegration', 'Identify', () => {
         await identifyCenter(page);
         await expect(identifyPanel(page).getByText('Roma').first()).toBeVisible({ timeout: 20000 });
         expect(queries).toHaveLength(1);
+        // The identify panel has a close button like the one of the settings: it is closed first.
+        await identifyPanel(page).locator('button:has(.glyphicon-1-close)').first().click();
+        await expect(identifyPanel(page)).not.toHaveClass(/identify-active/);
 
         await test.step('Tick "Disable Identify" in the settings of the layer', async() => {
             await openFeatureInfoSettings(page);
