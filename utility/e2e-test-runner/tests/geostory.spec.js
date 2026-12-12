@@ -1,4 +1,4 @@
-import { test, expect, fromScenario } from './fixtures.js';
+import { test, expect, fromScenario, fromGuide } from './fixtures.js';
 import { login } from './helpers/auth.js';
 import { openAppTarget } from './helpers/navigation.js';
 import { openGeostory, enterEditMode, addSection, saveGeostory, errors } from './helpers/geostory.js';
@@ -104,6 +104,33 @@ test.describe('GeoStory', () => {
             await page.getByRole('menuitem', { name: 'Delete' }).click();
             await page.getByRole('button', { name: 'Delete' }).click();
             await expect(page.locator('.ms-resource-card').filter({ hasText: storyName })).toHaveCount(0);
+        });
+    });
+
+    test('The preview shows the story without the editing tools, and edit brings them back', fromGuide('exploring-stories.md', 'View Mode'), async({ page, data }) => {
+        const story = await data.geostory();
+        const builder = page.locator('.ms-geostory-builder');
+        const editable = page.locator('.ms-section [contenteditable="true"]');
+
+        await openGeostory(page, story.id);
+        await enterEditMode(page);
+        await addSection(page, 'title');
+        await writeContent(page.locator('.ms-section').first(), 'E2E preview title');
+        await expect(builder).toBeVisible();
+
+        await test.step('Check: Show preview hides the builder and makes the text read only', async() => {
+            await page.locator('button:has(.glyphicon-preview)').click();
+            await expect(builder).toHaveCount(0);
+            await expect(page.locator('.ms-section').getByText('E2E preview title')).toBeVisible();
+            await page.locator('.ms-section').getByText('E2E preview title').click();
+            await expect(editable).toHaveCount(0);
+        });
+
+        await test.step('Check: Edit story brings the builder back and the text can be edited', async() => {
+            await page.locator('button:has(.glyphicon-pencil)').first().click();
+            await expect(builder).toBeVisible();
+            await page.locator('.ms-section').getByText('E2E preview title').click();
+            await expect(editable.first()).toBeVisible();
         });
     });
 
