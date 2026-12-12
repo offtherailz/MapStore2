@@ -242,6 +242,16 @@ describeIfFeature('geoserverIntegration', 'Opening MapStore from a link', () => 
         });
     });
 
+    test('A layer of a CSW catalog is added from the URL', fromScenario('Maps — Map viewer query parameter API'), async({ page, data }) => {
+        const map = await linkedMap(data);
+        const drawn = layerDrawn(page, FIXTURE_LAYER_NAME);
+
+        await openLink(page, `#/viewer/${map.id}?addLayers=${FIXTURE_LAYER_NAME};local_geoserver_csw`);
+        await expectNodes(page, [FIXTURE_LAYER_TITLE]);
+        // The record of the catalog resolves to the WMS layer, which is drawn.
+        await drawn;
+    });
+
     test('A point in the URL of a context opens the feature info there', fromScenario('Maps — Map viewer query parameter API'), async({ page, data }) => {
         const context = await data.context({ data: await viewerContextPayload(page, { layers: [emptyBackground(), fixtureLayer()] }) });
 
