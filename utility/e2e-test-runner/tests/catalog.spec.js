@@ -448,18 +448,23 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         });
     });
 
-    test('The information sheet format of a service sets the identify view of its layers', fromScenario('Interoperability — Supported GetFeatureInfo formats (@GH-9007)'), async({ page, data }) => {
-        const catalog = await openCatalog(page, data);
+    for (const [format, view] of [['text/html', /HTML/], ['application/json', /PROPERTIES/]]) {
+        test(`The information sheet format ${format} of a service sets the identify view of its layers`, fromScenario('Interoperability — Supported GetFeatureInfo formats (@GH-9007)'), async({ page, data }) => {
+            // With application/json the layer is added with no identify view of its own: its
+            // Feature Info tab lists none, where the scenario expects PROPERTIES.
+            test.fail(format === 'application/json');
+            const catalog = await openCatalog(page, data);
 
-        await editService(page, catalog);
-        await catalog.locator('.Select-control').nth(2).locator('.Select-arrow-zone').click();
-        await expect(page.locator('.Select-option')).toHaveText(['text/plain', 'text/html', 'application/json']);
-        await page.locator('.Select-option').filter({ hasText: 'text/html' }).click();
-        await saveService(page, catalog);
+            await editService(page, catalog);
+            await catalog.locator('.Select-control').nth(2).locator('.Select-arrow-zone').click();
+            await expect(page.locator('.Select-option')).toHaveText(['text/plain', 'text/html', 'application/json']);
+            await page.locator('.Select-option').filter({ hasText: format }).click();
+            await saveService(page, catalog);
 
-        await addFixtureAndOpenSettings(page, catalog, 'map-marker');
-        await expect(page.locator('.ms-feature-info-views .Select-value-label')).toHaveText(/HTML/);
-    });
+            await addFixtureAndOpenSettings(page, catalog, 'map-marker');
+            await expect(page.locator('.ms-feature-info-views .Select-value-label')).toHaveText(view);
+        });
+    }
 
     test('The sort by of a CSW service orders its records', fromScenario('Maps/Options/Catalog — SortyBy parameter in the CSW Catalog (@GH-10034)'), async({ page, data }) => {
         const catalog = await openCatalog(page, data);
