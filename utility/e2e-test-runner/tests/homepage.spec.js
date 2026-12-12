@@ -800,39 +800,41 @@ test.describe('Homepage', () => {
             await expect(cards).toBeVisible({ timeout: 15000 });
         }
 
+        // The bounds are two days away from now: the dates are typed in the time zone of the
+        // browser and compared in the one of the server, a day apart around midnight.
         await login(page);
         await findCard(page, map.name);
         await openFilters(page);
 
-        await test.step('Created from yesterday: the map is listed', async() => {
-            await typeFilterDate(page, 'Creation date from', pickerDate(-1));
+        await test.step('Created from two days ago: the map is listed', async() => {
+            await typeFilterDate(page, 'Creation date from', pickerDate(-2));
             await expect(page).toHaveURL(/creation\.gte/);
             await expect(resultCount(page, 1)).toBeVisible({ timeout: 15000 });
             await expect(cards).toBeVisible();
         });
 
-        await test.step('Created from tomorrow: the map is not listed', async() => {
-            await typeFilterDate(page, 'Creation date from', pickerDate(1));
+        await test.step('Created from the day after tomorrow: the map is not listed', async() => {
+            await typeFilterDate(page, 'Creation date from', pickerDate(2));
             await expect(resultCount(page, 0)).toBeVisible({ timeout: 15000 });
         });
 
-        await test.step('Created up to tomorrow: the map is listed', async() => {
+        await test.step('Created up to the day after tomorrow: the map is listed', async() => {
             await clearFilters();
-            await typeFilterDate(page, 'Creation date to', pickerDate(1));
+            await typeFilterDate(page, 'Creation date to', pickerDate(2));
             await expect(page).toHaveURL(/creation\.lte/);
             await expect(resultCount(page, 1)).toBeVisible({ timeout: 15000 });
             await expect(cards).toBeVisible();
         });
 
-        await test.step('Created up to yesterday: the map is not listed', async() => {
-            await typeFilterDate(page, 'Creation date to', pickerDate(-1));
+        await test.step('Created up to two days ago: the map is not listed', async() => {
+            await typeFilterDate(page, 'Creation date to', pickerDate(-2));
             await expect(resultCount(page, 0)).toBeVisible({ timeout: 15000 });
         });
 
-        await test.step('Created between yesterday and tomorrow: the map is listed', async() => {
+        await test.step('Created between two days ago and the day after tomorrow: the map is listed', async() => {
             // The upper bound first: typing a bound equal to the other one drops its first digit.
-            await typeFilterDate(page, 'Creation date to', pickerDate(1));
-            await typeFilterDate(page, 'Creation date from', pickerDate(-1));
+            await typeFilterDate(page, 'Creation date to', pickerDate(2));
+            await typeFilterDate(page, 'Creation date from', pickerDate(-2));
             await expect(page).toHaveURL(/creation\.gte.*creation\.lte|creation\.lte.*creation\.gte/);
             await expect(resultCount(page, 1)).toBeVisible({ timeout: 15000 });
             await expect(cards).toBeVisible();
