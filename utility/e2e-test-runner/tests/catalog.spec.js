@@ -1,4 +1,4 @@
-import { test, expect, describeIfFeature, fromScenario, GLOBAL_STATE, testDetails } from './fixtures.js';
+import { test, expect, describeIfFeature, fromScenario, GLOBAL_STATE, testDetails, fromGuide } from './fixtures.js';
 import { hasFeature, getServiceUrl } from './config.js';
 import { login, logout } from './helpers/auth.js';
 import { moveAwayFromTooltips, openAppTarget } from './helpers/navigation.js';
@@ -245,6 +245,36 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
             await expect(catalog.locator('.ms-catalog-card')).toHaveCount(WMS_LAYERS);
             // The layers of a workspace service are named without the workspace prefix.
             await expect(catalog.locator('.ms-catalog-card').filter({ has: page.getByText('e2e_events', { exact: true }) })).toHaveCount(1);
+        });
+    });
+
+    test('A service is removed from the catalog', fromGuide('catalog.md', 'Managing Remote Services'), async({ page, data }) => {
+        const catalog = await openCatalog(page, data);
+        const services = async() => {
+            await catalog.locator('.Select-arrow-zone').first().click();
+            const titles = await page.locator('.Select-menu-outer .Select-option').allTextContents();
+            await page.keyboard.press('Escape');
+
+            return titles;
+        };
+
+        await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();
+        await catalog.locator('select').first().selectOption({ label: 'WMS' });
+        await catalog.getByRole('textbox').nth(0).fill('E2E service to remove');
+        await catalog.getByRole('textbox').nth(1).fill(`${getServiceUrl('geoserver')}/e2e/wms`);
+        await saveService(page, catalog);
+        expect(await services()).toContain('E2E service to remove');
+
+        await test.step('Edit the service and delete it', async() => {
+            await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-pencil)').click();
+            await catalog.getByRole('button', { name: 'Delete' }).click();
+        });
+
+        await test.step('Check: the service is not offered any more, the others are', async() => {
+            await expect(catalog.locator('.Select-value-label').filter({ hasText: 'E2E service to remove' })).toHaveCount(0);
+            const left = await services();
+            expect(left).not.toContain('E2E service to remove');
+            expect(left).toContain(SERVICES.csw);
         });
     });
 
