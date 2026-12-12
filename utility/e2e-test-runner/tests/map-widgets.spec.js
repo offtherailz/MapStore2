@@ -582,6 +582,8 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
     });
 
     test('A widget disconnected from the map ignores the filters of the layer', fromScenario('Maps/TOC/Widget — Add widget with no connection to the map'), async({ page, data }) => {
+        const pageErrors = [];
+        page.on('pageerror', (error) => pageErrors.push(error.message));
         await openMap(page, data, [fixtureLayer({ style: 'e2e:e2e_points_by_category', enableInteractiveLegend: true })]);
         await newWidget(page, 'Counter');
         await selectComboByLabel(page, 'Use', 'population');
@@ -600,6 +602,11 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
         await getMap;
         await expect(counter).toBeVisible();
         await expect(page.locator('.mapstore-widget-card').filter({ hasText: '2748000' })).toHaveCount(0);
+
+        await test.step('Check: no error was raised or shown', async() => {
+            expect(pageErrors).toEqual([]);
+            await expect(page.locator('.notification-error, .alert-danger').filter({ visible: true })).toHaveCount(0);
+        });
     });
 
     test('The ticks of a chart axis are set by value and text', fromScenario('Maps/TOC/Widget — Chart Widget: Custom Tick Labels in Chart Axis'), async({ page, data }) => {
