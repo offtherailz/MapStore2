@@ -219,6 +219,50 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
     });
 
+    test('A layer is moved to another group and gets a tooltip from its settings', fromGuide('layer-settings.md', 'General information'), async({ page, api, data }) => {
+        // A group is offered by the settings when it holds a layer.
+        const config = mapConfig([
+            fixtureLayer({ group: 'e2e_first', description: 'E2E layer description' }),
+            fixtureLayer({ id: 'e2e_other', title: 'E2E other layer', group: 'e2e_second' })
+        ]);
+        config.map.groups = [{ id: 'e2e_first', title: 'E2E first', expanded: true }, { id: 'e2e_second', title: 'E2E second', expanded: true }];
+        const map = await data.map({ data: config });
+        const group = (title) => page.locator('.ms-node-group').filter({ has: page.locator(':scope > div .ms-node-title', { hasText: new RegExp(`^${title}$`) }) });
+        const select = (label) => page.getByText(label, { exact: true }).first().locator('xpath=following::*[contains(@class,"Select-control")][1]');
+        const pick = async(label, option) => {
+            await select(label).locator('.Select-arrow-zone').click();
+            await page.locator('.Select-menu-outer').getByText(option, { exact: true }).click();
+        };
+
+        await openMapViewer(page, map.id);
+        await openLayersDrawer(page);
+        await expect(group('E2E first').locator('.ms-node-layer')).toHaveCount(1);
+        await selectLayerNode(page);
+        await layerToolbarButton(page, 'wrench').click();
+
+        await test.step('Choose the other group and the description as tooltip, below the layer', async() => {
+            await pick('Group', 'E2E second');
+            await pick('Tooltip', 'Description');
+            await pick('Placement', 'Bottom');
+            await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+        });
+
+        await test.step('Check: the layer is listed in the other group and shows the tooltip on hover', async() => {
+            await expect(group('E2E second').locator('.ms-node-layer')).toHaveCount(2);
+            await expect(group('E2E first').locator('.ms-node-layer')).toHaveCount(0);
+            await page.locator('.ms-node-layer').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('.ms-node-title').first().hover();
+            const tooltip = page.locator('.tooltip').filter({ hasText: 'E2E layer description' });
+            await expect(tooltip).toBeVisible();
+            await expect(tooltip).toHaveClass(/bottom/);
+        });
+
+        await test.step('Check: the saved map keeps the group and the tooltip', async() => {
+            await saveFromViewer(page);
+            const saved = (await api.getData(map.id)).map.layers.find((layer) => layer.title === FIXTURE_LAYER_TITLE);
+            expect(saved).toMatchObject({ group: 'e2e_second', tooltipOptions: 'description', tooltipPlacement: 'bottom' });
+        });
+    });
+
     test('Layers can be filtered by title', async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
 
