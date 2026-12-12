@@ -156,7 +156,7 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
     });
 
     test('The remote tile grids of the service are used when enabled', fromScenario('Maps/TOC — Use remote custom tiles grid options'), async({ page, data }) => {
-        const map = await data.map({ data: romeMap([background(), fixtureLayer()]) });
+        const map = await data.map({ data: romeMap([background(), fixtureLayer({ format: 'image/png' })]) });
 
         await openMapViewer(page, map.id);
         await openSettings(page, FIXTURE_LAYER_TITLE, 'eye-open');
@@ -179,6 +179,8 @@ describeIfFeature('geoserverIntegration', 'Layer settings', () => {
             expect(crs).toMatch(/^EPSG:(900913|3857)$/);
             expect(size).toBe('256');
             await expect(popover).toContainText(`The tile grid '${id}' matches the current map projection and the tile size selected for this layer`);
+            // The format of the layer is one of the cached ones, highlighted as well.
+            await expect(popover.locator('.bg-success').filter({ hasText: /^image\/png$/ })).toHaveCount(1);
         });
     });
 
