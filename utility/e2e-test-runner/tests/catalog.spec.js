@@ -248,6 +248,38 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         });
     });
 
+    test('The tile cache of GeoServer is added as a TMS service and its layers are drawn', fromGuide('catalog.md', 'TMS 1.0.0'), async({ page, data }) => {
+        const catalog = await openCatalog(page, data);
+
+        await catalog.locator('.ms-catalog-service-btn:has(.glyphicon-plus)').click();
+        await catalog.locator('select').first().selectOption({ label: 'TMS' });
+        await catalog.getByText('Provider', { exact: true }).locator('xpath=following::select[1]').selectOption({ label: 'TMS 1.0.0' });
+        await catalog.getByRole('textbox').nth(0).fill('E2E tile cache');
+        await catalog.getByRole('textbox').nth(1).fill(`${getServiceUrl('geoserver')}/gwc/service/tms/1.0.0`);
+        await saveService(page, catalog);
+        await expect(catalog.locator('.Select-value-label').first()).toHaveText('E2E tile cache');
+
+        await test.step('Search the fixture layer: its tile sets in the projection of the map are listed', async() => {
+            await search(page, catalog, 'e2e_points');
+            const cards = catalog.locator('.ms-catalog-card');
+            await expect(cards.first()).toBeVisible({ timeout: 20000 });
+            for (const text of await cards.allInnerTexts()) {
+                expect(text).toMatch(/EPSG:(900913|3857)/);
+            }
+        });
+
+        await test.step('Add the PNG tile set: its tiles are requested and answered', async() => {
+            const record = catalog.locator('.ms-catalog-card').filter({ hasText: 'e2e%3Ae2e_points@EPSG%3A900913@png' }).first();
+            const tile = page.waitForResponse((response) => /tms\/1\.0\.0\/e2e(%3A|:)e2e_points@EPSG(%3A|:)900913@png\/\d+\/\d+\/\d+\.png/.test(response.url()));
+            await record.locator('button:has(.glyphicon-plus)').first().click();
+            expect((await tile).ok()).toBe(true);
+        });
+
+        await test.step('Check: the layer is in the table of contents', async() => {
+            await expect(page.locator('.ms-node-layer').filter({ hasText: /e2e_points/ })).toHaveCount(1);
+        });
+    });
+
     test('A service is removed from the catalog', fromGuide('catalog.md', 'Managing Remote Services'), async({ page, data }) => {
         const catalog = await openCatalog(page, data);
         const services = async() => {
