@@ -713,5 +713,13 @@ describeIfFeature('printing', 'Printing', () => {
             expect(spec.srs).toBe('EPSG:4326');
             expect(spec.units).toBe('degrees');
         });
+
+        await test.step('Pick the other coordinate system and print again: the PDF follows', async() => {
+            await backToSettings(page);
+            await panel.getByText('Coordinates System', { exact: true }).locator('xpath=following::select[1]').selectOption('EPSG:3857');
+            const { spec } = await printPdf(page);
+            expect(spec.srs).toBe('EPSG:3857');
+            expect(spec.units).toBe('m');
+        });
     });
 });
