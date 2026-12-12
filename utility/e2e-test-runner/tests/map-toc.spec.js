@@ -183,6 +183,42 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
     });
 
+    test('The title and the description of a group are set in its settings and shown as tooltip', fromGuide('toc.md', 'Group Settings and Toolbar'), async({ page, api, data }) => {
+        const config = mapConfig([fixtureLayer({ group: 'e2e_group' })]);
+        config.map.groups = [{ id: 'e2e_group', title: 'E2E group', expanded: true }];
+        const map = await data.map({ data: config });
+        const group = (title) => page.locator('.ms-node-group').filter({ has: page.locator(':scope > div .ms-node-title', { hasText: new RegExp(`^${title}$`) }) });
+        const field = (label) => page.getByText(label, { exact: true }).first().locator('xpath=following::*[self::input or self::textarea][1]');
+
+        await openMapViewer(page, map.id);
+        await openLayersDrawer(page);
+        await selectGroup(page, group('E2E group').first());
+        await layerToolbarButton(page, 'wrench').click();
+
+        await test.step('Set title, description and the tooltip of the group', async() => {
+            await expect(field('Title')).toHaveValue('E2E group');
+            await field('Title').fill('E2E renamed group');
+            await field('Description').fill('E2E group description');
+            const tooltip = page.getByText('Tooltip', { exact: true }).first().locator('xpath=following::*[contains(@class,"Select-control")][1]');
+            await tooltip.locator('.Select-arrow-zone').click();
+            await page.locator('.Select-menu-outer').getByText('Title and Description', { exact: true }).click();
+            await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+        });
+
+        await test.step('Check: the table of contents shows the new title and the tooltip on hover', async() => {
+            await expect(group('E2E renamed group')).toHaveCount(1);
+            await expect(group('E2E group')).toHaveCount(0);
+            await group('E2E renamed group').locator('.ms-node-title').first().hover();
+            await expect(page.locator('.tooltip').filter({ hasText: 'E2E group description' })).toBeVisible();
+        });
+
+        await test.step('Check: the saved map keeps them', async() => {
+            await saveFromViewer(page);
+            const saved = (await api.getData(map.id)).map.groups.find((item) => item.id === 'e2e_group');
+            expect(saved).toMatchObject({ title: 'E2E renamed group', description: 'E2E group description', tooltipOptions: 'both' });
+        });
+    });
+
     test('Layers can be filtered by title', async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
 
