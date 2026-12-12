@@ -1,6 +1,6 @@
 import { test, expect, describeIfFeature, fromScenario, READ_ONLY, testDetails } from './fixtures.js';
 import { getIdentity } from './config.js';
-import { login, logout, readAccountInfo } from './helpers/auth.js';
+import { ACCOUNT_MENU, login, logout, readAccountInfo } from './helpers/auth.js';
 
 describeIfFeature('ldap', 'LDAP', () => {
     test('LDAP user can sign in and sign out', testDetails(fromScenario('Authentication — Login/logout as LDAP user'), READ_ONLY), async({ page }) => {
@@ -13,8 +13,8 @@ describeIfFeature('ldap', 'LDAP', () => {
             await login(page, identity.username, identity.password, { submit: 'button' });
         });
 
-        await test.step('Verify user menu is available and no error alert is shown', async() => {
-            await expect(page.locator('#mapstore-login-menu')).toBeVisible();
+        await test.step('Verify the menu of the signed in user is available and no error alert is shown', async() => {
+            await expect(page.locator(ACCOUNT_MENU)).toBeVisible();
             await expect(page.locator('[role="alert"].alert-danger')).toHaveCount(0);
         });
 
@@ -26,7 +26,7 @@ describeIfFeature('ldap', 'LDAP', () => {
 
         await test.step('Sign out and verify anonymous state is restored', async() => {
             await logout(page);
-            await expect(page.locator('#mapstore-login-menu')).toBeVisible();
+            await expect(page.locator(ACCOUNT_MENU)).toHaveCount(0);
         });
     });
 });

@@ -1,7 +1,7 @@
 import { test, expect, describeIfFeature, fromScenario, READ_ONLY, testDetails } from './fixtures.js';
 import { config, getIdentity, hasFeature } from './config.js';
 import { openAppTarget } from './helpers/navigation.js';
-import { logout } from './helpers/auth.js';
+import { logout, readAccountInfo } from './helpers/auth.js';
 import { routeLocalConfig } from './helpers/localConfig.js';
 
 const ACCOUNT_MENU = 'button.dropdown-toggle.btn-success';
@@ -33,18 +33,6 @@ async function keycloakLogin(page, { username, password }) {
     await page.locator('#password').fill(password);
     await page.locator('#kc-login').click();
     await expect(page.locator(ACCOUNT_MENU)).toBeVisible({ timeout: 30000 });
-}
-
-/** Role shown by the user details dialog of the account menu. */
-async function accountRole(page) {
-    await page.locator(ACCOUNT_MENU).click();
-    await page.getByRole('menuitem', { name: 'Account Info' }).click();
-    const details = page.locator('.ms-user-details-table');
-    await expect(details).toBeVisible();
-    const role = await details.getByText('Role').locator('xpath=ancestor::*[contains(@class,"row")][1]').innerText();
-    await page.getByRole('dialog').filter({ hasText: 'User Details' }).getByRole('button').first().click();
-
-    return role;
 }
 
 /**
@@ -112,7 +100,7 @@ describeIfFeature('oidc', 'OpenID login', () => {
             await expect(page.locator('.dropdown-menu li').filter({ hasText: manager }).first()).toBeVisible();
         }
         await page.keyboard.press('Escape');
-        expect(await accountRole(page)).toMatch(/Admin/);
+        expect((await readAccountInfo(page)).role).toBe('Admin');
         await logout(page);
         await expect(page.locator(ACCOUNT_MENU)).toHaveCount(0);
     });
@@ -124,8 +112,11 @@ describeIfFeature('oidc', 'OpenID login', () => {
         await keycloakLogin(page, identity);
         await page.locator(ACCOUNT_MENU).click();
         await expect(page.locator('.dropdown-menu li').filter({ hasText: 'Manage Accounts' })).toHaveCount(0);
+        // The password of the account belongs to Keycloak: MapStore does not offer to change it.
+        await expect(page.locator('.dropdown-menu li').filter({ hasText: 'Account Info' })).toHaveCount(1);
+        await expect(page.locator('.dropdown-menu li').filter({ hasText: 'Change Password' })).toHaveCount(0);
         await page.keyboard.press('Escape');
-        expect(await accountRole(page)).toMatch(/User/);
+        expect((await readAccountInfo(page)).role).toBe('User');
         await logout(page);
         await expect(page.locator(ACCOUNT_MENU)).toHaveCount(0);
     });
