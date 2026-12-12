@@ -738,23 +738,25 @@ test.describe('Homepage', () => {
         await expect(page.locator('.ms-resource-card').filter({ hasText: other.name })).toHaveCount(0);
     });
 
-    test('A resource marked as featured shows in the featured section', fromScenario('Homepage — Add a contents on Featured'), async({ page, data }) => {
-        const map = await data.map();
-        await data.publish(map);
+    for (const kind of ['map', 'dashboard', 'geostory']) {
+        test(`A ${kind} marked as featured from its card shows in the featured section`, fromScenario('Homepage — Add a contents on Featured'), async({ page, data }) => {
+            const resource = await data[kind]();
+            await data.publish(resource);
 
-        await login(page);
-        await test.step('Enable Featured from the properties panel of the card and apply', async() => {
-            const card = await findCard(page, map.name);
-            const panel = await editDetails(page, card);
-            await panel.getByRole('checkbox', { name: 'Featured' }).check();
-            await saveDetails(page);
-        });
+            await login(page);
+            await test.step('Enable Featured from the properties panel of the card and apply', async() => {
+                const card = await findCard(page, resource.name);
+                const panel = await editDetails(page, card);
+                await panel.getByRole('checkbox', { name: 'Featured' }).check();
+                await saveDetails(page);
+            });
 
-        await test.step('The map is listed in the Featured section of the homepage', async() => {
-            await openAppTarget(page, '#/');
-            await expect(featuredCard(page, map.name)).toBeVisible({ timeout: 20000 });
+            await test.step(`The ${kind} is listed in the Featured section of the homepage`, async() => {
+                await openAppTarget(page, '#/');
+                await expect(featuredCard(page, resource.name)).toBeVisible({ timeout: 20000 });
+            });
         });
-    });
+    }
 
     for (const [kind, open] of [['map', openMapViewer], ['dashboard', openDashboard], ['geostory', openGeostory]]) {
         test(`A ${kind} marked as featured from its viewer shows in the featured section`, fromScenario('Homepage — Add a contents on Featured'), async({ page, data }) => {
