@@ -666,9 +666,16 @@ describeIfFeature('geoserverIntegration', 'Widgets on map', () => {
         // The option is offered once the X axis type is Date.
         await page.getByText('X axis', { exact: true }).locator('xpath=following::*[normalize-space(text())="Type"][1]/following::*[contains(@class,"Select-control")][1]').click();
         await page.locator('.Select-menu-outer').getByText('Date', { exact: true }).click();
+        const shapes = plot.locator('.shapelayer path');
+        await expect(shapes).toHaveCount(0);
         await page.getByText('Highlight selected time', { exact: true }).click();
         // The current time is drawn as a shape across the plot.
-        await expect(plot.locator('.shapelayer path, .layer-above .shapelayer path').first()).toBeAttached({ timeout: 20000 });
+        await expect(shapes).toHaveCount(1, { timeout: 20000 });
+
+        await test.step('Check: the shape leaves the plot when the option is switched off', async() => {
+            await page.getByText('Highlight selected time', { exact: true }).click();
+            await expect(shapes).toHaveCount(0);
+        });
     });
 
     test('New widgets take the initial size of the configuration', fromScenario('Maps/TOC/Widget — Set widgets size (@GH-9622)'), async({ page, data }) => {
