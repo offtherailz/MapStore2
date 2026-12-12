@@ -332,7 +332,13 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
     ), async({ page, data }) => {
         const catalog = await openCatalog(page, data);
 
+        await selectService(page, catalog, SERVICES.wms);
         await editService(page, catalog);
+        await test.step('Check: the 8 bit PNG is among the tile formats offered', async() => {
+            await settingSelect(catalog, 'Tile').locator('.Select-arrow-zone').click();
+            await expect(page.locator('.Select-option').filter({ hasText: /^image\/png; mode=8bit$/ })).toHaveCount(1);
+            await page.keyboard.press('Escape');
+        });
         await pickSetting(page, catalog, 'Tile', 'image/png; mode=8bit');
         await saveService(page, catalog);
 
@@ -435,6 +441,11 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await expect(crop).toBeChecked();
         await crop.uncheck();
         await expect(crop).not.toBeChecked();
+
+        await test.step('Close the settings with the X', async() => {
+            await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+            await expect(crop).toHaveCount(0);
+        });
     });
 
     test('The information sheet format of a service sets the identify view of its layers', fromScenario('Interoperability — Supported GetFeatureInfo formats (@GH-9007)'), async({ page, data }) => {
