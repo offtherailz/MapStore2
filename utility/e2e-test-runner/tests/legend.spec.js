@@ -223,6 +223,14 @@ describeIfFeature('geoserverIntegration', 'Legend', () => {
 
         const legend = page.locator('li').filter({ hasText: FIXTURE_LAYER_TITLE }).locator('img[src*="GetLegendGraphic"]').first();
 
+        /** Titles of the rules of the legend shown: the image has no text to read, the same request in JSON does. */
+        const ruleTitles = async() => {
+            const url = (await legend.getAttribute('src')).replace(/([?&]FORMAT=)[^&]*/i, '$1application%2Fjson');
+            const response = await page.request.get(new URL(url, page.url()).toString());
+
+            return (await response.json()).Legend.flatMap((entry) => entry.rules.map((rule) => rule.title));
+        };
+
         await test.step('The legend panel shows the legend of the layer, with both rules in view', async() => {
             await openAppTarget(page, `#/context/${context.name}`);
             await page.locator('button:has(.glyphicon-align-left)').filter({ visible: true }).first().click();
@@ -232,6 +240,8 @@ describeIfFeature('geoserverIntegration', 'Legend', () => {
             expect(src).toMatch(/hideEmptyRules:true/);
             expect(await imagePixels(legend, CAPITAL_COLOR)).toBeGreaterThan(10);
             expect(await imagePixels(legend, CITY_COLOR)).toBeGreaterThan(10);
+            // The titles carry the number of features of each rule in the view.
+            expect(await ruleTitles()).toEqual(['Capital (1)', 'City (4)']);
         });
 
         await test.step('Zoomed in on Milan, the legend keeps only the rule of the cities in view', async() => {
@@ -240,6 +250,7 @@ describeIfFeature('geoserverIntegration', 'Legend', () => {
             await expect.poll(() => legend.getAttribute('src'), { timeout: 20000 }).not.toBe(before);
             await expect.poll(() => imagePixels(legend, CAPITAL_COLOR), { timeout: 20000 }).toBe(0);
             expect(await imagePixels(legend, CITY_COLOR)).toBeGreaterThan(10);
+            expect(await ruleTitles()).toEqual(['City (1)']);
         });
 
         await test.step('A hidden layer leaves the legend panel', async() => {
