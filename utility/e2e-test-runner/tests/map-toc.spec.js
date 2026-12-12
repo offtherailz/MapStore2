@@ -263,6 +263,33 @@ describeIfFeature('geoserverIntegration', 'Map table of contents', () => {
         });
     });
 
+    test('A layer without its WFS linked service offers no attribute table and no filter', fromGuide('layer-settings.md', 'General information'), async({ page, data }) => {
+        const map = await data.map({ data: mapConfig() });
+        const tools = ['features-grid', 'filter-layer'];
+
+        await openMapViewer(page, map.id);
+        await openLayersDrawer(page);
+        await selectLayerNode(page);
+        for (const glyph of tools) {
+            await expect(layerToolbarButton(page, glyph)).toBeVisible();
+        }
+
+        await test.step('Switch the WFS linked service off in the settings of the layer', async() => {
+            await layerToolbarButton(page, 'wrench').click();
+            const panel = page.locator('.mapstore-switch-panel').filter({ hasText: 'WFS linked service' });
+            await panel.locator('.m-slider').first().click();
+            await expect(panel.locator('input[type="checkbox"]').first()).not.toBeChecked();
+            await page.locator('.ms-close:has(.glyphicon-1-close)').filter({ visible: true }).first().click();
+        });
+
+        await test.step('Check: the toolbar of the layer keeps the settings and loses the two tools', async() => {
+            await expect(layerToolbarButton(page, 'wrench')).toBeVisible();
+            for (const glyph of tools) {
+                await expect(layerToolbarButton(page, glyph)).toHaveCount(0);
+            }
+        });
+    });
+
     test('Layers can be filtered by title', async({ page, data }) => {
         const map = await data.map({ data: mapConfig() });
 
