@@ -326,43 +326,46 @@ describeIfFeature('geoserverIntegration', 'Catalog', () => {
         await expect(layerToolbarButton(page, 'zoom-to')).toBeVisible();
     });
 
-    test('The tile format of a WMS service is used by its layers', fromScenario(
-        'Maps/Options/Catalog — Change the layer format on a service',
-        'Interoperability — GetMap format (@GH-9031 @GH-8906)'
-    ), async({ page, data }) => {
-        const catalog = await openCatalog(page, data);
+    for (const format of ['image/png; mode=8bit', 'image/jpeg', 'image/png']) {
+        test(`The tile format ${format} of a WMS service is used by its layers`, fromScenario(
+            'Maps/Options/Catalog — Change the layer format on a service',
+            'Interoperability — GetMap format (@GH-9031 @GH-8906)'
+        ), async({ page, data }) => {
+            const catalog = await openCatalog(page, data);
 
-        await selectService(page, catalog, SERVICES.wms);
-        await editService(page, catalog);
-        await test.step('Check: the 8 bit PNG is among the tile formats offered', async() => {
+            await selectService(page, catalog, SERVICES.wms);
+            await editService(page, catalog);
+            await test.step('Check: the 8 bit PNG is among the tile formats offered', async() => {
+                await settingSelect(catalog, 'Tile').locator('.Select-arrow-zone').click();
+                await expect(page.locator('.Select-option').filter({ hasText: /^image\/png; mode=8bit$/ })).toHaveCount(1);
+                await page.keyboard.press('Escape');
+            });
             await settingSelect(catalog, 'Tile').locator('.Select-arrow-zone').click();
-            await expect(page.locator('.Select-option').filter({ hasText: /^image\/png; mode=8bit$/ })).toHaveCount(1);
-            await page.keyboard.press('Escape');
+            await page.locator('.Select-option').filter({ hasText: new RegExp(`^${format.replace(/[/;=]/g, '\\$&')}$`) }).click();
+            await saveService(page, catalog);
+
+            // The saved service opens again with the format set.
+            await editService(page, catalog);
+            await expect(settingSelect(catalog, 'Tile').locator('.Select-value-label')).toHaveText(format);
+            await saveService(page, catalog);
+
+            const getMap = nextGetMap(page);
+            await addFixtureAndOpenSettings(page, catalog, 'eye-open');
+            const loaded = new URL((await getMap).url()).searchParams;
+            expect(loaded.get('FORMAT')).toBe(format);
+            await expect(page.locator('.ms-display-form .format-select .Select-value-label')).toHaveText(format);
+
+            // The tiles of the next zoom level, half as wide, are requested in the same format.
+            const tileWidth = (params) => {
+                const [minx, , maxx] = params.get('BBOX').split(',').map(Number);
+                return maxx - minx;
+            };
+            const zoomedGetMap = page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME))
+                && tileWidth(new URL(r.url()).searchParams) < tileWidth(loaded) * 0.75);
+            await page.locator('button.square-button.btn-primary:has(.glyphicon-plus)').click();
+            expect(new URL((await zoomedGetMap).url()).searchParams.get('FORMAT')).toBe(format);
         });
-        await pickSetting(page, catalog, 'Tile', 'image/png; mode=8bit');
-        await saveService(page, catalog);
-
-        // The saved service opens again with the format set.
-        await editService(page, catalog);
-        await expect(settingSelect(catalog, 'Tile').locator('.Select-value-label')).toHaveText('image/png; mode=8bit');
-        await saveService(page, catalog);
-
-        const getMap = nextGetMap(page);
-        await addFixtureAndOpenSettings(page, catalog, 'eye-open');
-        const loaded = new URL((await getMap).url()).searchParams;
-        expect(loaded.get('FORMAT')).toBe('image/png; mode=8bit');
-        await expect(page.locator('.ms-display-form .format-select .Select-value-label')).toHaveText('image/png; mode=8bit');
-
-        // The tiles of the next zoom level, half as wide, are requested in the same format.
-        const tileWidth = (params) => {
-            const [minx, , maxx] = params.get('BBOX').split(',').map(Number);
-            return maxx - minx;
-        };
-        const zoomedGetMap = page.waitForRequest((r) => /request=GetMap/i.test(r.url()) && r.url().includes(encodeURIComponent(FIXTURE_LAYER_NAME))
-            && tileWidth(new URL(r.url()).searchParams) < tileWidth(loaded) * 0.75);
-        await page.locator('button.square-button.btn-primary:has(.glyphicon-plus)').click();
-        expect(new URL((await zoomedGetMap).url()).searchParams.get('FORMAT')).toBe('image/png; mode=8bit');
-    });
+    }
 
     test('Single tile set on a WMS service applies to its layers', fromScenario('Maps/Options/Catalog — Allow the Single Tile size on WMS service (@GH-8905)'), async({ page, data }) => {
         const catalog = await openCatalog(page, data);
