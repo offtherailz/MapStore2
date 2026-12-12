@@ -95,7 +95,9 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         await pickLayer(page, 'e2e_points');
         await saveRule(page);
         await expect(ruleRow(page, 'e2e_points')).toBeVisible();
-        const [rule] = (await listRules()).filter(({ layer }) => layer === 'e2e_points');
+        const added = (await listRules()).filter(({ layer }) => layer === 'e2e_points');
+        expect(added).toHaveLength(1);
+        const [rule] = added;
         expect(rule).toMatchObject({ roleName: 'ADMIN', userName: 'admin', workspace: 'e2e', layer: 'e2e_points', access: 'ALLOW' });
 
         // Selecting a row offers the tools for the selected rules.
@@ -105,7 +107,9 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         await saveRule(page);
         await expect(ruleRow(page, 'e2e_edit')).toBeVisible();
         await expect(ruleRow(page, 'e2e_points')).toHaveCount(0);
-        const [edited] = await listRules().then((rules) => rules.filter(({ id }) => id === rule.id));
+        const changed = (await listRules()).filter(({ id }) => id === rule.id);
+        expect(changed).toHaveLength(1);
+        const [edited] = changed;
         expect(edited).toMatchObject({ workspace: 'e2e', layer: 'e2e_edit', userName: 'admin' });
     });
 
@@ -132,6 +136,10 @@ describeIfFeature('geofence', 'Rules Manager', () => {
     });
 
     test('A deny rule hides a layer from anonymous users until it allows it', testDetails(fromScenario('Rules_Manager — Allow/Deny rule'), GLOBAL_STATE), async({ page }) => {
+        // Before the rule the layer is listed and drawn for anonymous users.
+        expect(await wmsLayerNames()).toContain('e2e:e2e_points');
+        expect(await anonymousGetMapType()).toMatch(/image\/png/);
+
         await openRulesManager(page);
         await page.locator('button:has(.glyphicon-plus)').first().click();
         await pick(page, 'Type to search Workspaces', 'e2e');
@@ -140,6 +148,8 @@ describeIfFeature('geofence', 'Rules Manager', () => {
         await saveRule(page);
         await expect(ruleRow(page, 'DENY')).toBeVisible();
 
+        // GeoFence remembers the decision it took for the requests above.
+        await invalidateCache();
         expect(await wmsLayerNames()).not.toContain('e2e:e2e_points');
         expect(await anonymousGetMapType()).not.toMatch(/image\/png/);
 
@@ -180,7 +190,9 @@ describeIfFeature('geofence', 'Rules Manager', () => {
             await pick(page, 'Type to search Access', 'DENY');
             await saveRule(page);
 
-            const [rule] = await listRules().then((rules) => rules.filter(({ userName }) => userName === user.user));
+            const ofUser = (await listRules()).filter(({ userName }) => userName === user.user);
+            expect(ofUser).toHaveLength(1);
+            const [rule] = ofUser;
             expect(rule.validAfter).toMatch(/^2020-01-01/);
             expect(rule.validBefore).toMatch(/^2020-01-02/);
             await invalidateCache();
