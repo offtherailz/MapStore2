@@ -221,11 +221,20 @@ jobs:
           exit 1
   build-publish:
     runs-on: ubuntu-latest
+    # publishes from master and the stable branches: YYYY.MM.xx up to the 2026.03.xx series,
+    # MAJOR.MINOR.x (e.g. 3.1.x) from then on. The other branches ending with .x that CI runs on
+    # (geonode-*, c123-*) are not published; startsWith and endsWith ignore case.
     if: |
       github.event_name == 'push' &&
       github.repository == 'geosolutions-it/MapStore2' &&
       (
-        github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/20')
+        github.ref == 'refs/heads/master' ||
+        startsWith(github.ref, 'refs/heads/20') ||
+        (
+          endsWith(github.ref, '.x') &&
+          !startsWith(github.ref, 'refs/heads/geonode') &&
+          !startsWith(github.ref, 'refs/heads/c')
+        )
       )
     needs: [test-front-end, test-back-end, build]
     steps:
