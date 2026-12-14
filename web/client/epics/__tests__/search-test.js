@@ -8,6 +8,12 @@
  */
 
 import expect from 'expect';
+import * as Rx from 'rxjs';
+import MockAdapter from 'axios-mock-adapter';
+import axios from '../../libs/ajax';
+import { API } from '../../api/searchText';
+import { reproject } from '../../utils/CoordinatesUtils';
+import { layerSelectorWithMarkers } from '../../selectors/layers';
 
 import { head, last } from 'lodash';
 import configureMockStore from 'redux-mock-store';
@@ -15,6 +21,8 @@ import { createEpicMiddleware, combineEpics } from 'redux-observable';
 
 import {
     textSearch,
+    addMarker, TEXT_SEARCH_RESET,
+    TEXT_SEARCH_UPDATE_MARKER,
     selectSearchItem,
     TEXT_SEARCH_RESULTS_LOADED,
     TEXT_SEARCH_LOADING,
@@ -32,10 +40,11 @@ import {
 
 import { SHOW_NOTIFICATION } from '../../actions/notifications';
 import { FEATURE_INFO_CLICK, SHOW_MAPINFO_MARKER, loadFeatureInfo, UPDATE_CENTER_TO_MARKER } from '../../actions/mapInfo';
-import { ZOOM_TO_EXTENT, ZOOM_TO_POINT } from '../../actions/map';
+import { CHANGE_MAP_CRS, ZOOM_TO_EXTENT, ZOOM_TO_POINT } from '../../actions/map';
 import { UPDATE_ADDITIONAL_LAYER } from '../../actions/additionallayers';
 import {
     searchEpic,
+    refreshSearchOnMapCrsChange,
     searchItemSelected,
     zoomAndAddPointEpic,
     searchOnStartEpic,
@@ -51,7 +60,7 @@ const SEARCH_NESTED = 'SEARCH NESTED';
 const TEST_NESTED_PLACEHOLDER = 'TEST_NESTED_PLACEHOLDER';
 const STATE_NAME = 'STATE_NAME';
 
-import { testEpic, addTimeoutEpic, TEST_TIMEOUT } from './epicTestUtils';
+import { testEpic, testCombinedEpicStream, addTimeoutEpic, TEST_TIMEOUT } from './epicTestUtils';
 import {addLayer} from "../../actions/layers";
 import { ADD_MAP_POPUP } from '../../actions/mapPopups';
 
@@ -923,5 +932,274 @@ describe('search Epics', () => {
                 expect(actions[1].type).toBe(TEST_TIMEOUT);
                 done();
             }, {});
+    });
+});
+
+describe('WFS search CRS flow', () => {
+    const service = (srsName) => ({ type: 'wfs', options: { srsName, typeName: 'test:layer' } });
+    const feature = {
+        type: 'Feature', properties: {},
+        geometry: { type: 'Point', coordinates: [111319.49079327357, 222684.20850554405] }
+    };
+    const state = { map: { projection: 'EPSG:3857' }, layers: [{ name: 'test:layer', type: 'wms', visibility: true }] };
+
+    let originalWfs;
+    let mock;
+    beforeEach(() => { originalWfs = API.Utils.getService('wfs'); });
+    afterEach(() => {
+        API.Utils.setService('wfs', originalWfs);
+        mock?.restore();
+        mock = undefined;
+    });
+
+    ['EPSG:3857', undefined].forEach(srsName => {
+        it(`requests and records the effective CRS for ${srsName || 'legacy configuration'}`, done => {
+            const configured = service(srsName);
+            let requested;
+            API.Utils.setService('wfs', (text, options) => {
+                requested = options;
+                return Promise.resolve([feature]);
+            });
+            testEpic(searchEpic, 3, textSearch('test', { services: [configured] }), actions => {
+                const result = actions.find(a => a.type === TEXT_SEARCH_RESULTS_LOADED).results[0];
+                expect(requested.srsName).toBe(srsName);
+                expect(result.featuresCrs).toBe(srsName || 'EPSG:4326');
+                expect(result.__SERVICE__).toBe(configured);
+                expect(configured.options.srsName).toBe(srsName);
+            }, state, done);
+        });
+    });
+
+    it('opts into the map CRS without sending the flag to WFS or changing configured options', done => {
+        const configured = { ...service('EPSG:4326'), options: { ...service('EPSG:4326').options, useCurrentMapCRS: true } };
+        API.Utils.setService('wfs', (text, options) => {
+            expect(options.srsName).toBe('EPSG:3857');
+            expect(options.useCurrentMapCRS).toBe(undefined);
+            return Promise.resolve([feature]);
+        });
+        testEpic(searchEpic, 3, textSearch('test', { services: [configured] }), actions => {
+            expect(actions[1].results[0].featuresCrs).toBe('EPSG:3857');
+            expect(configured.options.srsName).toBe('EPSG:4326');
+        }, state, done);
+    });
+
+    ['EPSG:4326', undefined].forEach(srsName => {
+        it(`falls back to ${srsName || 'EPSG:4326 by default'} on a WFS exception`, done => {
+            mock = new MockAdapter(axios);
+            mock.onAny().reply(config => config.params.srsName === 'EPSG:3857'
+                ? [200, '<ows:ExceptionReport>Unsupported SRS</ows:ExceptionReport>']
+                : [200, { type: 'FeatureCollection', features: [feature] }]);
+            const configured = { type: 'wfs', options: { url: '/mock-wfs', typeName: 'test:layer', srsName, useCurrentMapCRS: true } };
+            testEpic(searchEpic, 3, textSearch('test', { services: [configured] }), actions => {
+                expect(mock.history.get.map(request => request.params.srsName)).toEqual(['EPSG:3857', 'EPSG:4326']);
+                expect(actions[1].results[0].featuresCrs).toBe('EPSG:4326');
+                expect(actions.some(action => action.type === TEXT_SEARCH_ERROR)).toBe(false);
+            }, state, done);
+        });
+    });
+
+    it('refreshes only the selected ID, removing text filters and pagination', done => {
+        mock = new MockAdapter(axios);
+        const selected = {
+            ...feature, id: 'layer.12', featuresCrs: 'EPSG:4326',
+            __SERVICE__: { type: 'wfs', options: {
+                url: '/mock-wfs', typeName: 'test:layer', useCurrentMapCRS: true,
+                srsName: 'EPSG:4326', staticFilter: "NAME='test'", startIndex: 50,
+                cql_filter: "NAME='old'", filter: '<Filter/>', propertyName: 'NAME'
+            } }
+        };
+        mock.onAny().reply(config => {
+            expect(config.params.featureID).toBe('layer.12');
+            expect(config.params.srsName).toBe('EPSG:3857');
+            ['cql_filter', 'filter', 'startIndex', 'propertyName'].forEach(key => expect(config.params[key]).toBe(undefined));
+            return [200, { type: 'FeatureCollection', features: [{ ...feature, id: 'layer.12' }] }];
+        });
+        testEpic(refreshSearchOnMapCrsChange, 1, { type: CHANGE_MAP_CRS, crs: 'EPSG:3857' }, actions => {
+            expect(actions[0].type).toBe(TEXT_SEARCH_UPDATE_MARKER);
+            expect(actions[0].markerPosition.featuresCrs).toBe('EPSG:3857');
+            expect(actions[0].markerPosition.id).toBe(selected.id);
+            expect(actions[0].markerPosition.bbox).toEqual([...feature.geometry.coordinates, ...feature.geometry.coordinates]);
+            expect(mock.history.get.length).toBe(1);
+        }, { ...state, search: { markerPosition: selected, searchText: 'test' } }, done);
+    });
+
+    it('repeats a chained geometry service and merges its geometries in the new CRS', done => {
+        const selected = {
+            ...feature, featuresCrs: 'EPSG:4326', properties: { code: 12 },
+            __SERVICE__: { type: 'custom', geomService: {
+                type: 'wfs', options: { srsName: 'EPSG:4326', useCurrentMapCRS: true, staticFilter: 'CODE=${properties.code}' }
+            } }
+        };
+        const line = { ...feature, geometry: { type: 'LineString', coordinates: [[1000, 2000], [1100, 2200]] } };
+        API.Utils.setService('wfs', (text, options) => {
+            expect(options.staticFilter).toBe('CODE=12');
+            expect(options.srsName).toBe('EPSG:3857');
+            return Promise.resolve([line, line]);
+        });
+        testEpic(refreshSearchOnMapCrsChange, 1, { type: CHANGE_MAP_CRS, crs: 'EPSG:3857' }, actions => {
+            const marker = actions[0].markerPosition;
+            expect(marker.featuresCrs).toBe('EPSG:3857');
+            expect(marker.geometry.type).toBe('GeometryCollection');
+            expect(marker.geometry.geometries.length).toBe(2);
+            expect(marker.__SERVICE__).toBe(selected.__SERVICE__);
+            expect(marker.bbox).toEqual([1000, 2000, 1100, 2200]);
+        }, { ...state, search: { markerPosition: selected } }, done);
+    });
+
+    it('keeps the previous marker when both refresh projections fail', done => {
+        const requested = [];
+        const selected = { ...feature, id: 'layer.12', featuresCrs: 'EPSG:4326', __SERVICE__: service('map') };
+        API.Utils.setService('wfs', (text, options) => {
+            requested.push(options.srsName);
+            return Promise.reject(new Error('Offline'));
+        });
+        testEpic(addTimeoutEpic(refreshSearchOnMapCrsChange, 50), 1, { type: CHANGE_MAP_CRS, crs: 'EPSG:3857' }, actions => {
+            expect(actions[0].type).toBe(TEST_TIMEOUT);
+            expect(requested).toEqual(['EPSG:3857', 'EPSG:4326']);
+        }, { ...state, search: { markerPosition: selected } }, done);
+    });
+
+    it('uses a configured non-geographic CRS as its fallback', done => {
+        const requested = [];
+        API.Utils.setService('wfs', (text, options) => {
+            requested.push(options.srsName);
+            return options.srsName === 'EPSG:4326' ? Promise.reject(new Error('Unsupported CRS')) : Promise.resolve([feature]);
+        });
+        const configured = { type: 'wfs', options: { srsName: 'EPSG:3857', useCurrentMapCRS: true } };
+        testEpic(searchEpic, 3, textSearch('test', { services: [configured] }), actions => {
+            expect(requested).toEqual(['EPSG:4326', 'EPSG:3857']);
+            expect(actions[1].results[0].featuresCrs).toBe('EPSG:3857');
+        }, { map: { projection: 'EPSG:4326' } }, done);
+    });
+
+    it('leaves fixed CRS and missing-ID selections unchanged', done => {
+        let requested = false;
+        API.Utils.setService('wfs', () => {
+            requested = true;
+            return Promise.resolve([feature]);
+        });
+        let selected = { ...feature, id: 'layer.12', featuresCrs: 'EPSG:4326', __SERVICE__: service('EPSG:4326') };
+        const store = testEpic(addTimeoutEpic(refreshSearchOnMapCrsChange, 50), 1, { type: CHANGE_MAP_CRS, crs: 'EPSG:3857' }, actions => {
+            expect(actions[0].type).toBe(TEST_TIMEOUT);
+            expect(requested).toBe(false);
+        }, () => ({ ...state, search: { markerPosition: selected } }), done);
+        selected = { ...feature, featuresCrs: 'EPSG:4326', __SERVICE__: service('map') };
+        store.dispatch({ type: CHANGE_MAP_CRS, crs: 'EPSG:3857' });
+    });
+
+    it('restarts a pending geometry selection if the map projection changes', done => {
+        const requested = [];
+        const line = { ...feature, geometry: { type: 'LineString', coordinates: [[1, 2], [2, 3]] } };
+        API.Utils.setService('wfs', (text, options) => {
+            requested.push(options.srsName);
+            return Promise.resolve([line]);
+        });
+        const selected = { ...feature, __SERVICE__: { ...service('EPSG:4326'), geomService: service('map') } };
+        testEpic(searchItemSelected, 3, [selectSearchItem(selected), { type: CHANGE_MAP_CRS, crs: 'EPSG:4326' }], actions => {
+            expect(requested).toEqual(['EPSG:3857', 'EPSG:4326']);
+            expect(actions.find(action => action.type === TEXT_SEARCH_ADD_MARKER).markerPosition.featuresCrs).toBe('EPSG:4326');
+        }, state, done);
+    });
+
+    it('ignores a late refresh after the user selects another item', done => {
+        const selected = { ...feature, id: 'layer.12', featuresCrs: 'EPSG:4326', __SERVICE__: service('map') };
+        API.Utils.setService('wfs', () => Promise.resolve([{ ...feature, id: selected.id }]));
+        testEpic(addTimeoutEpic(refreshSearchOnMapCrsChange, 50), 1, [
+            { type: CHANGE_MAP_CRS, crs: 'EPSG:3857' }, selectSearchItem(feature)
+        ], actions => {
+            expect(actions[0].type).toBe(TEST_TIMEOUT);
+        }, { ...state, search: { markerPosition: selected } }, done);
+    });
+
+    it('passes the resolved CRS through the actual WFS adapter', done => {
+        mock = new MockAdapter(axios);
+        mock.onAny().reply(config => {
+            expect(config.params.srsName).toBe('EPSG:3857');
+            expect(config.params.typeName).toBe('test:layer');
+            return [200, { type: 'FeatureCollection', features: [feature] }];
+        });
+        const configured = service('map');
+        configured.options.url = '/mock-wfs';
+        testEpic(searchEpic, 3, textSearch('test', { services: [configured] }), actions => {
+            expect(mock.history.get.length).toBe(1);
+            expect(actions.find(a => a.type === TEXT_SEARCH_RESULTS_LOADED).results[0].featuresCrs).toBe('EPSG:3857');
+        }, state, done);
+    });
+
+    it('zooms using the captured result CRS after the map CRS changes', done => {
+        const searchItem = { ...feature, __SERVICE__: service('map'), __CRS__: 'EPSG:3857' };
+        testEpic(searchItemSelected, 3, selectSearchItem(searchItem), actions => {
+            const zoom = actions.find(a => a.type === ZOOM_TO_EXTENT);
+            expect(zoom.crs).toBe('EPSG:3857');
+            expect(zoom.extent).toEqual([...feature.geometry.coordinates, ...feature.geometry.coordinates]);
+            expect(actions.find(a => a.type === TEXT_SEARCH_ADD_MARKER).markerPosition).toBe(searchItem);
+        }, { map: { projection: 'EPSG:4326' } }, done);
+    });
+
+    it('uses the geometry service CRS and recomputes its bbox', done => {
+        let requested;
+        API.Utils.setService('wfs', (text, options) => {
+            requested = options;
+            return Promise.resolve([feature]);
+        });
+        const searchItem = {
+            ...feature, bbox: [-1, -1, 1, 1],
+            __SERVICE__: { ...service('EPSG:4326'), geomService: service('map') }
+        };
+        testEpic(searchItemSelected, 3, selectSearchItem(searchItem), actions => {
+            const marker = actions.find(a => a.type === TEXT_SEARCH_ADD_MARKER).markerPosition;
+            expect(requested.srsName).toBe('EPSG:3857');
+            expect(marker.featuresCrs).toBe('EPSG:3857');
+            expect(marker.bbox).toEqual([...feature.geometry.coordinates, ...feature.geometry.coordinates]);
+        }, state, done);
+    });
+
+    it('cancels mixed searches and ignores late responses on projection change', done => {
+        let resolve;
+        const actions = [];
+        API.Utils.setService('wfs', () => new Promise(r => { resolve = r; }));
+        const triggerEpic = () => Rx.Observable.of(textSearch('test', { services: [service('map'), service('EPSG:4326')] }))
+            .concat(Rx.Observable.timer(300).map(() => ({ type: CHANGE_MAP_CRS, crs: 'EPSG:4326' }))
+                .do(() => resolve([feature])));
+        testCombinedEpicStream(
+            [searchEpic, refreshSearchOnMapCrsChange, triggerEpic],
+            () => Rx.Observable.timer(450),
+            {
+                onNext: action => actions.push(action),
+                onError: done,
+                onComplete: () => {
+                    try {
+                        expect(actions.some(a => a.type === TEXT_SEARCH_RESET)).toBe(false);
+                        expect(actions.some(a => a.type === TEXT_SEARCH_RESULTS_LOADED)).toBe(false);
+                        done();
+                    } catch (error) { done(error); }
+                }
+            },
+            { getState: () => state }
+        );
+    });
+
+    it('converts the automatic feature info point to longitude/latitude', done => {
+        const searchItem = { ...feature, __CRS__: 'EPSG:3857', __SERVICE__: { ...service('map'), launchInfoPanel: 'single_layer' } };
+        testEpic(getFeatureInfoOfSelectedItem, 2, addMarker(searchItem), actions => {
+            const info = actions.find(a => a.type === FEATURE_INFO_CLICK);
+            expect(Math.abs(info.point.latlng.lng - 1)).toBeLessThan(1e-8);
+            expect(Math.abs(info.point.latlng.lat - 2)).toBeLessThan(1e-8);
+        }, state, done);
+    });
+
+    ['openlayers', 'leaflet', 'cesium'].forEach(mapType => {
+        it(`renders the search highlight in the correct CRS for ${mapType}`, () => {
+            const polygon = {
+                ...feature, __CRS__: 'EPSG:3857',
+                geometry: { type: 'Polygon', coordinates: [[[0, 0], [1000, 0], [1000, 1000], [0, 0]]] }
+            };
+            const layer = layerSelectorWithMarkers({ maptype: { mapType }, search: { markerPosition: polygon } })[0];
+            expect(layer.featuresCrs).toBe(mapType === 'openlayers' ? 'EPSG:3857' : 'EPSG:4326');
+            const coordinates = layer.features[1].geometry.coordinates[0][2];
+            const expected = mapType === 'openlayers' ? { x: 1000, y: 1000 } : reproject([1000, 1000], 'EPSG:3857', 'EPSG:4326');
+            expect(coordinates).toEqual([expected.x, expected.y]);
+            expect(polygon.geometry.coordinates[0][2]).toEqual([1000, 1000]);
+        });
     });
 });

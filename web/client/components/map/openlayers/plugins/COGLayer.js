@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { addRefreshParameter } from '../../../../utils/LayerRefreshUtils';
 import Layers from '../../../../utils/openlayers/Layers';
 import isEqual from 'lodash/isEqual';
 import get from 'lodash/get';
@@ -21,15 +22,14 @@ function getSource(options) {
     let sources = [];
     let sourceOptions = {};
     if (options.sources && options.sources.length > 0) {
-        const firstSource = options.sources[0];
-        const {headers, params} = getRequestConfigurationByUrl(firstSource.url, null, options.security?.sourceId);
+        const {headers, params} = getRequestConfigurationByUrl(options.sources.map(source => source.url), null, options.security?.sourceId);
         if (headers) {
             sourceOptions.headers = headers;
         }
         sources = options.sources.map((source) => {
             return {
                 ...source,
-                url: updateUrlParams(source.url, params)
+                url: addRefreshParameter(updateUrlParams(source.url, params), options._v_)
             };
         });
     }
@@ -75,6 +75,7 @@ Layers.registerType('cog', {
         if (newOptions.srs !== oldOptions.srs
             || !isEqual(newOptions.style, oldOptions.style)
             || !isEqual(newOptions.security, oldOptions.security)
+            || newOptions._v_ !== oldOptions._v_
             || !isEqual(newOptions.sources, oldOptions.sources) // min/max source data value can change
             || !isEqual(oldOptions.requestRuleRefreshHash, newOptions.requestRuleRefreshHash)
         ) {

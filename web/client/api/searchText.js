@@ -8,6 +8,7 @@
 
 import { nominatimToGeoJson } from '../utils/GeoCodeUtils';
 import { generateTemplateString } from '../utils/TemplateUtils';
+import { parseURN } from '../utils/CoordinatesUtils';
 import * as WFS from './WFS';
 
 const defaultFromTextToFilter = ({searchText, staticFilter, blacklist, item, queriableAttributes, predicate} ) => {
@@ -21,7 +22,7 @@ const defaultFromTextToFilter = ({searchText, staticFilter, blacklist, item, que
     }
     let filter;
     if (searchWords.length > 0 ) {
-        filter = "(".concat( searchWords.map( (w) => queriableAttributes.map( attr => `${attr} ${predicate} '%${w.replace("'", "''")}%'`).join(" OR ")).join(') AND (')).concat(")");
+        filter = "(".concat( searchWords.map( (w) => queriableAttributes.map( attr => `${attr} ${predicate} '%${w.replace(/'/g, "''")}%'`).join(" OR ")).join(') AND (')).concat(")");
     }
 
     filter = filter ? filter.concat(staticFilterParsed) : staticFilterParsed || null;
@@ -49,7 +50,14 @@ let Services = {
                 // create a filter like : `(ATTR ilike '%word1%') AND (ATTR ilike '%word2%')`
                 cql_filter: filter
             }, params))
-            .then( response => {return returnFullData ? response : response.features; } );
+            .then(response => {
+                if (returnFullData) return response;
+                if (!Array.isArray(response?.features)) {
+                    throw new Error('Invalid WFS search response');
+                }
+                const featuresCrs = response.crs ? parseURN(response.crs) : params.srsName || 'EPSG:4326';
+                return response.features.map(feature => ({ ...feature, featuresCrs }));
+            });
     }
 };
 

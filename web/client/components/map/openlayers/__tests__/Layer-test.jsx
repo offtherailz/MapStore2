@@ -48,7 +48,9 @@ import { defaults as defaultControls } from 'ol/control';
 
 import axios from "../../../../libs/ajax";
 import MockAdapter from "axios-mock-adapter";
-import {get} from 'ol/proj';
+import {get, transform} from 'ol/proj';
+import { register } from 'ol/proj/proj4';
+import proj4 from 'proj4';
 import { getResolutions } from '../../../../utils/MapUtils';
 
 let mockAxios;
@@ -494,6 +496,52 @@ describe('Openlayers layer', () => {
             document.getElementById("container")
         );
         expect(layer).toBeTruthy();
+    });
+
+    it('tiled wms layer with long url: successful POST loads the tiles', (done) => {
+        let posts = 0;
+        let finished = false;
+        const finish = (err) => {
+            if (finished) {
+                return;
+            }
+            finished = true;
+            done(err);
+        };
+        // a real PNG blob, so that the <img> can decode the POST response
+        const canvas = document.createElement('canvas');
+        canvas.width = 4;
+        canvas.height = 4;
+        canvas.getContext('2d').fillRect(0, 0, 4, 4);
+        canvas.toBlob((pngBlob) => {
+            mockAxios.onPost().reply(() => {
+                posts++;
+                return [200, pngBlob, { "content-type": "image/png" }];
+            });
+            const layer = ReactDOM.render(<OpenlayersLayer type="wms"
+                options={{
+                    type: 'wms',
+                    visibility: true,
+                    maxLengthUrl: 10,
+                    // own url: failTiles in WMSLayer is a module registry shared between tests
+                    url: 'http://post-tiled-ok/geoserver/wms',
+                    name: 'workspace:layer'
+                }}
+                map={map} />, document.getElementById("container"));
+            const source = layer.layer.getSource();
+            source.on('tileloaderror', () => finish(new Error('unexpected tileloaderror')));
+            source.on('tileloadend', (e) => {
+                try {
+                    expect(posts > 0).toBe(true);
+                    expect(e.tile.getState()).toBe(TileState.LOADED);
+                    expect(e.tile.getImage().width > 0).toBe(true);
+                } catch (err) {
+                    finish(err);
+                    return;
+                }
+                finish();
+            });
+        }, 'image/png');
     });
 
     it('test wms vector formats', () => {
@@ -1036,6 +1084,118 @@ describe('Openlayers layer', () => {
         expect(Math.floor(wmtsLayer.getSource().getTileGrid().getExtent()[1])).toBe(-20037509);
         expect(Math.floor(wmtsLayer.getSource().getTileGrid().getExtent()[2])).toBe(20037508);
         expect(Math.floor(wmtsLayer.getSource().getTileGrid().getExtent()[3])).toBe(20037508);
+    });
+    [{
+        code: 'EPSG:2154',
+        def: '+proj=lcc +lat_1=49 +lat_2=44 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +units=m +no_defs',
+        extent: [-378305.81, 6093283.21, 1212610.74, 7186901.68]
+    }, {
+        code: 'EPSG:3948',
+        def: '+proj=lcc +lat_1=47.25 +lat_2=48.75 +lat_0=48 +lon_0=3 +x_0=1700000 +y_0=7200000 +ellps=GRS80 +units=m +no_defs',
+        extent: [618180.54, 6527546.03, 2211981.05, 7620707.95]
+    }].forEach(({ code, def, extent }) => {
+        describe(`wmts extent in ${code}`, () => {
+            let projection;
+            let previousExtent;
+            const resolution = Math.max(extent[2] - extent[0], extent[3] - extent[1]) / (256 * 64);
+            const createSource = (bbox) => Layers.createLayer('wmts', {
+                srs: code,
+                name: 'ortho2021',
+                url: 'https://example.com/wmts',
+                requestEncoding: 'KVP',
+                bbox,
+                matrixIds: { [code]: [{ identifier: '0' }] },
+                tileMatrixSet: [{
+                    'ows:Identifier': code,
+                    'ows:SupportedCRS': `urn:ogc:def:crs:EPSG::${code.split(':')[1]}`,
+                    TileMatrix: [{
+                        'ows:Identifier': '0',
+                        ScaleDenominator: resolution / 0.00028,
+                        TopLeftCorner: `${extent[0]} ${extent[3]}`,
+                        TileWidth: 256,
+                        TileHeight: 256,
+                        MatrixWidth: 64,
+                        MatrixHeight: 64
+                    }]
+                }]
+            }).getSource();
+            const getTileUrl = (source, coordinate = transform([-1.68, 48.11], 'EPSG:4326', code)) => {
+                const tileCoord = source.getTileCoordForTileUrlFunction(
+                    source.getTileGrid().getTileCoordForCoordAndResolution(coordinate, resolution), projection
+                );
+                return source.getTileUrlFunction()(tileCoord, 1, projection);
+            };
+            beforeEach(() => {
+                proj4.defs(code, def);
+                register(proj4);
+                projection = get(code);
+                previousExtent = projection.getExtent();
+                projection.setExtent(extent);
+            });
+            afterEach(() => {
+                projection.setExtent(previousExtent);
+            });
+            [Number, String].forEach(convert => {
+                it(`requests tiles with a worldwide WGS84 bbox containing ${convert.name} coordinates`, () => {
+                    const source = createSource({
+                        crs: 'EPSG:4326',
+                        bounds: {
+                            minx: convert(-180), miny: convert(-90), maxx: convert(180), maxy: convert(90)
+                        }
+                    });
+                    expect(getTileUrl(source)).toContain('TileMatrix=0');
+                    expect(source.getTileCoordForTileUrlFunction([0, 64, 0], projection)).toBe(null);
+                    expect(source.getTileCoordForTileUrlFunction([0, 0, 64], projection)).toBe(null);
+                });
+            });
+            it('preserves matrix bounds without adding an extent when no bbox is provided', () => {
+                const source = createSource();
+                expect(source.getTileGrid().getExtent()).toBe(null);
+                expect(getTileUrl(source)).toContain('TileMatrix=0');
+                expect(source.getTileCoordForTileUrlFunction([0, 64, 0], projection)).toBe(null);
+            });
+            it('keeps clipping tiles to a valid layer bbox', () => {
+                const [x, y] = transform([-1.68, 48.11], 'EPSG:4326', code);
+                const source = createSource({
+                    crs: code,
+                    bounds: { minx: x - 10000, miny: y - 10000, maxx: x + 10000, maxy: y + 10000 }
+                });
+                expect(getTileUrl(source)).toContain('TileMatrix=0');
+                expect(getTileUrl(source, [x + 100000, y])).toBe(undefined);
+            });
+            it('clips a partially overlapping bbox to the projection extent', () => {
+                const source = createSource({
+                    crs: code,
+                    bounds: { minx: extent[0] - 100000, miny: extent[1], maxx: extent[2], maxy: extent[3] }
+                });
+                expect(source.getTileGrid().getExtent()).toEqual(extent);
+                expect(getTileUrl(source)).toContain('TileMatrix=0');
+            });
+            it('does not request tiles for a genuine bbox outside the projection area', () => {
+                const source = createSource({
+                    crs: 'EPSG:4326',
+                    bounds: { minx: -74, miny: 40, maxx: -73, maxy: 41 }
+                });
+                expect(getTileUrl(source)).toBe(undefined);
+            });
+        });
+    });
+    it('keeps requesting Mercator tiles with a worldwide WGS84 bbox', () => {
+        const projection = get('EPSG:3857');
+        const source = Layers.createLayer('wmts', {
+            srs: 'EPSG:3857',
+            name: 'ortho2021',
+            url: 'https://example.com/wmts',
+            requestEncoding: 'KVP',
+            ...sampleTileMatrixConfig900913,
+            bbox: {
+                crs: 'EPSG:4326',
+                bounds: { minx: -180, miny: -90, maxx: 180, maxy: 90 }
+            }
+        }).getSource();
+        expect(source.getTileGrid().getExtent()).toEqual(projection.getExtent());
+        const tileCoord = source.getTileCoordForTileUrlFunction([0, 0, 0], projection);
+        expect(source.getTileUrlFunction()(tileCoord, 1, projection)).toContain('TileMatrix=EPSG%3A900913%3A0');
     });
     it('test fix for OL draw image (remove when OL > 5.3.0) ', () => {
         // see https://github.com/openlayers/openlayers/issues/8700
@@ -1942,7 +2102,7 @@ describe('Openlayers layer', () => {
 
         expect(layer).toBeTruthy();
         const source = layer.layer.getSource();
-        const spy = expect.spyOn(source.tileCache, "pruneExceptNewestZ");
+        const oldKey = source.getKey();
         // count layers
         expect(map.getLayers().getLength()).toBe(1);
 
@@ -1954,9 +2114,7 @@ describe('Openlayers layer', () => {
             <OpenlayersLayer type="wms" observables={["cql_filter"]}
                 options={Object.assign({}, options, { params: { cql_filter: "EXCLUDE" } })} map={map} />, document.getElementById("container"));
         expect(source.getParams().cql_filter).toBe("EXCLUDE");
-
-        // this prevents old cache to be rendered while loading
-        expect(spy).toHaveBeenCalled();
+        expect(source.getKey()).toNotBe(oldKey);
     });
     it('wms layer is recreated when cropToProjectionExtent changes', () => {
         const options = {
@@ -2035,7 +2193,7 @@ describe('Openlayers layer', () => {
                 options={options} map={map} />, document.getElementById("container"));
         expect(layer).toBeTruthy();
         let source = layer.layer.getSource();
-        const spy = expect.spyOn(source.tileCache, "pruneExceptNewestZ");
+        const oldKey = source.getKey();
         // count layers
         expect(map.getLayers().getLength()).toBe(1);
 
@@ -2047,7 +2205,7 @@ describe('Openlayers layer', () => {
             <OpenlayersLayer type="wms" observables={["cql_filter"]}
                 options={Object.assign({}, options, { params: { time: "2019-01-01T00:00:00Z", ...options.params } })} map={map} />, document.getElementById("container"));
 
-        expect(spy).toHaveBeenCalled();
+        expect(source.getKey()).toNotBe(oldKey);
         expect(source.getParams().time).toBe("2019-01-01T00:00:00Z");
     });
     it('wms empty params not removed on update', () => {
@@ -2090,7 +2248,7 @@ describe('Openlayers layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms"
+            url: "/geoserver/wms"
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
         ConfigUtils.setConfigProp('authenticationRules', [
@@ -2133,9 +2291,9 @@ describe('Openlayers layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms",
+            url: "/geoserver/wms",
             params: {
-                SLD: "http://sample.server/geoserver/rest/sld?test1=aaa"
+                SLD: "/geoserver/rest/sld?test1=aaa"
             }
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
@@ -2167,7 +2325,7 @@ describe('Openlayers layer', () => {
         expect(map.getLayers().getLength()).toBe(1);
         expect(layer.layer.getSource()).toBeTruthy();
         expect(layer.layer.getSource().getParams()['ms2-authkey']).toBe("########-####-####-####-###########");
-        expect(layer.layer.getSource().getParams().SLD).toBe("http://sample.server/geoserver/rest/sld?test1=aaa&ms2-authkey=" + encodeURIComponent("########-####-####-####-###########"));
+        expect(layer.layer.getSource().getParams().SLD).toBe("/geoserver/rest/sld?test1=aaa&ms2-authkey=" + encodeURIComponent("########-####-####-####-###########"));
     });
     it('test wms security token', () => {
         const options = {
@@ -2177,7 +2335,7 @@ describe('Openlayers layer', () => {
             group: "Meteo",
             format: "image/png",
             opacity: 1.0,
-            url: "http://sample.server/geoserver/wms"
+            url: "/geoserver/wms"
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
         ConfigUtils.setConfigProp('authenticationRules', [
@@ -2317,7 +2475,7 @@ describe('Openlayers layer', () => {
                     'ows:SupportedCRS': 'urn:ogc:def:crs:EPSG::900913'
                 }
             ],
-            url: 'http://sample.server/geoserver/gwc/service/wmts'
+            url: '/geoserver/gwc/service/wmts'
         };
         ConfigUtils.setConfigProp('useAuthenticationRules', true);
         ConfigUtils.setConfigProp('authenticationRules', [
@@ -2346,7 +2504,7 @@ describe('Openlayers layer', () => {
 
         expect(layer).toBeTruthy();
         expect(map.getLayers().getLength()).toBe(1);
-        expect(layer.layer.getSource().getUrls().map(u => decodeURIComponent(u))).toEqual(["http://sample.server/geoserver/gwc/service/wmts?ms2-authkey=########-####-####-####-###########"]);
+        expect(layer.layer.getSource().getUrls().map(u => decodeURIComponent(u))).toEqual(["/geoserver/gwc/service/wmts?ms2-authkey=########-####-####-####-###########"]);
 
         layer = ReactDOM.render(<OpenlayersLayer
             type="wmts"
@@ -2355,7 +2513,7 @@ describe('Openlayers layer', () => {
             securityToken=""/>, document.getElementById("container"));
         expect(layer).toBeTruthy();
         expect(map.getLayers().getLength()).toBe(1);
-        expect(layer.layer.getSource().getUrls().map(u => decodeURIComponent(u))).toEqual(["http://sample.server/geoserver/gwc/service/wmts"]);
+        expect(layer.layer.getSource().getUrls().map(u => decodeURIComponent(u))).toEqual(["/geoserver/gwc/service/wmts"]);
 
 
         layer = ReactDOM.render(<OpenlayersLayer
@@ -2366,7 +2524,7 @@ describe('Openlayers layer', () => {
 
         expect(layer).toBeTruthy();
         expect(map.getLayers().getLength()).toBe(1);
-        expect(layer.layer.getSource().getUrls().map(u => decodeURIComponent(u))).toEqual(["http://sample.server/geoserver/gwc/service/wmts?ms2-authkey=########-####-$$$$-####-###########"]);
+        expect(layer.layer.getSource().getUrls().map(u => decodeURIComponent(u))).toEqual(["/geoserver/gwc/service/wmts?ms2-authkey=########-####-$$$$-####-###########"]);
 
 
     });
@@ -3274,6 +3432,36 @@ describe('Openlayers layer', () => {
         expect(layer.layer.getMaxResolution()).toBe(Infinity);
     });
 
+    it('wmts layer falls back to valid tileGrid when TileMatrix is empty', () => {
+        const options = {
+            type: 'wmts',
+            visibility: true,
+            name: 'gs:spearfish_roads',
+            format: 'image/png',
+            srs: 'EPSG:4326',
+            url: 'http://localhost:8080/geoserver/gwc/service/wmts',
+            tileMatrixSet: [
+                {
+                    TileMatrix: [],
+                    'ows:Identifier': 'EPSG:4326',
+                    'ows:SupportedCRS': 'urn:ogc:def:crs:EPSG::4326'
+                }
+            ]
+        };
+        ReactDOM.render(
+            <OpenlayersLayer
+                type="wmts"
+                options={options}
+                map={map}
+            />, document.getElementById("container"));
+
+        const wmtsLayer = map.getLayers().item(0);
+        const tileGrid = wmtsLayer.getSource().getTileGrid();
+        expect(tileGrid.getResolutions().length > 0).toBe(true);
+        expect(tileGrid.getOrigin(0)).toBeTruthy();
+        expect(tileGrid.getTileRangeForExtentAndZ([0, 0, 10, 10], 0)).toBeTruthy();
+    });
+
     it('should apply native ol min and max resolution on wfs layer', (done) => {
         mockAxios.onGet().reply(r => {
             expect(r.url.indexOf('SAMPLE_URL') >= 0 ).toBeTruthy();
@@ -3331,7 +3519,7 @@ describe('Openlayers layer', () => {
                 map={map} />, document.getElementById("container"));
             expect(layer.layer.getSource()).toBeTruthy();
         };
-        describe('serverType: no-vendor', () => {
+        [ServerTypes.NO_VENDOR, ServerTypes.QGIS].forEach(serverType => describe(`serverType: ${serverType}`, () => {
             it('test basic post request', (done) => {
                 mockAxios.onPost().reply(({
                     url,
@@ -3349,10 +3537,10 @@ describe('Openlayers layer', () => {
                     visibility: true,
                     url: 'SAMPLE_URL',
                     name: 'osm:vector_tile',
-                    serverType: ServerTypes.NO_VENDOR
+                    serverType
                 }, done);
             });
-            it('reloads a no-vendor layer with the new typeName', (done) => {
+            it('reloads a layer with the new typeName', (done) => {
                 mockAxios.onPost().reply(200, SAMPLE_FEATURE_COLLECTION);
                 const options = {
                     id: 'wfs-no-vendor-name-change',
@@ -3360,7 +3548,7 @@ describe('Openlayers layer', () => {
                     visibility: true,
                     url: 'SAMPLE_URL',
                     name: 'osm:old_name',
-                    serverType: ServerTypes.NO_VENDOR
+                    serverType
                 };
                 ReactDOM.render(<OpenlayersLayer
                     type="wfs"
@@ -3404,7 +3592,7 @@ describe('Openlayers layer', () => {
                     visibility: true,
                     url: 'SAMPLE_URL',
                     name: 'osm:vector_tile',
-                    serverType: ServerTypes.NO_VENDOR,
+                    serverType,
                     layerFilter: {
                         filters: [{
                             format: 'cql',
@@ -3434,7 +3622,7 @@ describe('Openlayers layer', () => {
                     url: 'SAMPLE_URL',
                     strategy: 'bbox',
                     name: 'osm:vector_tile',
-                    serverType: ServerTypes.NO_VENDOR,
+                    serverType,
                     layerFilter: {
                         filters: [{
                             format: 'cql',
@@ -3464,7 +3652,7 @@ describe('Openlayers layer', () => {
                     url: 'SAMPLE_URL',
                     strategy: 'tile',
                     name: 'osm:vector_tile',
-                    serverType: ServerTypes.NO_VENDOR,
+                    serverType,
                     layerFilter: {
                         filters: [{
                             format: 'cql',
@@ -3490,7 +3678,7 @@ describe('Openlayers layer', () => {
                     visibility: true,
                     url: 'SAMPLE_URL',
                     name: 'osm:vector_tile',
-                    serverType: ServerTypes.NO_VENDOR,
+                    serverType,
                     security: {
                         type: 'basic',
                         sourceId: 'TEST_SOURCE'
@@ -3512,7 +3700,7 @@ describe('Openlayers layer', () => {
                     visibility: true,
                     url: 'SAMPLE_URL',
                     name: 'osm:vector_tile',
-                    serverType: ServerTypes.NO_VENDOR,
+                    serverType,
                     security: {
                         type: 'basic',
                         sourceId: 'TEST_SOURCE'
@@ -3521,7 +3709,7 @@ describe('Openlayers layer', () => {
                     setCredentials("TEST_SOURCE", undefined);
                 }, false);
             });
-        });
+        }));
     });
     it('should apply native ol min and max resolution on vector layer', () => {
         const minResolution = 1222; // ~ zoom 7 Web Mercator
@@ -4154,18 +4342,31 @@ describe('Openlayers layer', () => {
                 options={options}
                 map={fgbMap}/>, document.getElementById("container"));
             const source = layer.layer.getSource();
-            const onLoadEnd = () => {
+            let finished = false;
+            let onLoadEnd;
+            let onLoadError;
+            const finish = (err) => {
+                if (finished) {
+                    return;
+                }
+                finished = true;
                 source.un('featuresloadend', onLoadEnd);
+                source.un('featuresloaderror', onLoadError);
+                done(err);
+            };
+            onLoadError = () => finish(new Error('featuresloaderror emitted: FGB loader must report success'));
+            onLoadEnd = () => {
                 setTimeout(() => {
                     try {
                         expect(source.getFeatures().length).toBe(1);
                     } catch (err) {
-                        done(err);
+                        finish(err);
                         return;
                     }
-                    done();
+                    finish();
                 }, 250);
             };
+            source.on('featuresloaderror', onLoadError);
             source.on('featuresloadend', onLoadEnd);
         }).timeout(15000);
 
