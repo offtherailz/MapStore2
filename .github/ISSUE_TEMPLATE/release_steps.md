@@ -8,15 +8,15 @@ assignees: ''
 
 ## Setup and preliminary checks
 
-This steps have to be followed always when preparing a new release.
+These steps have to be followed always when preparing a new release.
 
 - [x] Create an issue with this checklist in the release milestone, named "Release MAJOR.MINOR.PATCH" (e.g. "Release 3.1.0").
 - [ ] Create the milestone if it doesn't exist. (Name MAJOR.MINOR.PATCH, e.g. `3.1.0`).
 - [ ] Verify if it is needed to release a new version of `mapfish-print`, and do it if necessary accordingly with [release calendar](https://github.com/geosolutions-it/MapStore2/wiki/MapStore-Release-Calendars). GeoStore and `http_proxy` are part of MapStore (`backend/`) and are released with it.
-  - [ ] for `mapfish-print` check if [here](https://maven.geo-solutions.it/org/mapfish/print/print-lib/) is present the version specified. Release procedure is specified in the [Readme.md](https://github.com/geosolutions-it/mapfish-print) file of the project.
+  - [ ] for `mapfish-print` check if [here](https://repo.osgeo.org/repository/release/org/mapfish/print/print-lib/) is present the version specified. Release procedure is specified in the [README.md](https://github.com/mapfish/mapfish-print-v2) file of the project.
 - [ ] Check if dependencies of the **template projects** are aligned
   - [ ] `project/standard/templates/pom.xml` are aligned as the ones in `pom.xml` of MapStore
-  - [ ] `project/standard/templates/web/pom.xml` are aligned as the ones in `product/pom.xml` of MapStore.
+  - [ ] `project/standard/templates/web/pom.xml` are aligned as the ones in `backend/web/pom.xml` of MapStore (dependencies and the `excludes` of the `geostore-webapp` and `http_proxy` overlays).
 
 ## New stable branch creation
 
@@ -42,17 +42,17 @@ This steps have to be followed always when preparing a new release.
 
 - [ ] Check `pom.xml` dependencies are all in fixed stable versions ( no `-SNAPSHOT` usage release). If not, You use the action  [`Update dependencies versions`](https://github.com/geosolutions-it/MapStore2/actions/workflows/update_dependencies_versions.yml) to fix them, setting:
   - [ ] the branch to `MAJOR.MINOR.x`
-  - [ ] the mapfish-print version accordingly with the [MapStore release calendar](https://github.com/geosolutions-it/MapStore2/wiki/MapStore-Release-Calendars)
-- [ ] Merge the PR created after the action avove has been finshed
+  - [ ] the mapfish-print version according to the [MapStore release calendar](https://github.com/geosolutions-it/MapStore2/wiki/MapStore-Release-Calendars)
+- [ ] Merge the PR created after the action above has finished
 - [ ] Check that [MapStoreExtension](https://github.com/geosolutions-it/MapStoreExtension) repository is aligned and working.
 - [ ] Run the [Submodule Update](https://github.com/geosolutions-it/MapStoreExtension/actions/workflows/submodules_update.yml) of [MapStoreExtension](https://github.com/geosolutions-it/MapStoreExtension) to generate the `SampleExtension.zip` to use for testing.
   - [ ] Use workflow from `MAJOR.MINOR.x` branch
-  - [ ] Wait for completition
+  - [ ] Wait for completion
   - [ ] Download the `Artifacts.zip` that contains `SampleExtension.zip` from the execution of the `checks` action on the branch `MAJOR.MINOR.x`. This can be used for tests.
 - [ ] Test on QA [https://qa-mapstore.geosolutionsgroup.com/mapstore/](https://qa-mapstore.geosolutionsgroup.com/mapstore/)
   - [ ] Test **everything**, not only the new features
-  - [ ] Test the creation of a standard project starting in from the stable branch and with the internal backend, so:
-    - [ ] `node ./createProject.js` and insert the entries (for the rest simply press enter:
+  - [ ] Test the creation of a standard project starting from the stable branch and with the internal backend, so:
+    - [ ] `node ./createProject.js` and insert the entries (for the rest simply press enter):
       - **project name**: `release_project_test`
       - **base branch**: insert the release branch (e.g. `MAJOR.MINOR.x`)
       - **project folder** insert `../test_release_<release_number>` )
@@ -79,7 +79,7 @@ This steps have to be followed always when preparing a new release.
 - [ ] check if there are changes to be ported to STABLE branch of [mapstore-datadir](https://github.com/geosolutions-it/mapstore-datadir/tree/STABLE) repo
   - [ ] if so prepare a PR to be merged
   - [ ] merge the PR and move on with the steps otherwise stop here
-- [ ] Lunch [MapStore2-Stable-Build](http://build.geosolutionsgroup.com/view/MapStore/job/MapStore/view/MapStore%20QA/job/MapStore2-Stable-Build/)
+- [ ] Launch [MapStore2-Stable-Build](http://build.geosolutionsgroup.com/view/MapStore/job/MapStore/view/MapStore%20QA/job/MapStore2-Stable-Build/)
       - `branch`: `vMAJOR.MINOR.PATCH` (the version tag name, e.g. v3.1.0)
       - `version`: `${branch}-stable` ( version to pass to the build )
       - `TAG_NAME`: `${branch}-stable` (tag to assign to the docker hub image)
@@ -90,16 +90,13 @@ This steps have to be followed always when preparing a new release.
 
 ## Create and Publish MapStoreExtension release
 
-- [ ] [Create a draft release](https://github.com/geosolutions-it/MapStoreExtension/releases/new) for [MapstoreExtension](https://github.com/geosolutions-it/MapStoreExtension) with the same name and tag
-  - target of the release is **stable branch** aligned to latest commit in stable branch of main mapstore repo
-  - tag is **vMAJOR.MINOR.PATCH**
-- [ ] Upload the `SampleExtension.zip` to upload on release:
-  - [Open the page](https://github.com/geosolutions-it/MapStoreExtension/actions/workflows/checks.yml). You will see a process running for the stable branch, triggered by **"Update submodules"**. Wait for the end of this task.
-  - When the process is succesfully finished **click** on the **"Update submodules"** last successful task. The task page will open.
-  - At the bottom of the page **click** on "**Artifacts**" to download.
-  - **Extract**  from the `artifacts.zip` the `SampleExtension.zip` file
-  - Upload the `SampleExtension.zip` to the draft release created.
-- [ ] Publish the MapStoreExtension release
+- [ ] Run [`Create Release`](https://github.com/geosolutions-it/MapStoreExtension/actions/workflows/create_release.yml) on MapStoreExtension with the following parameters:
+  - Use workflow from branch `MAJOR.MINOR.x` (the release branch)
+  - Version to release **MAJOR.MINOR.PATCH** (version **without** the `v` prefix)
+  - Draft checked (default)
+
+  The workflow stops if the `MapStore2` submodule does not include the tag `vMAJOR.MINOR.PATCH` (in that case run `Submodules Update` on `MAJOR.MINOR.x` again). Otherwise it builds `SampleExtension.zip` and creates the draft release `vMAJOR.MINOR.PATCH` with the zip attached and the release notes generated.
+- [ ] Check the draft and publish it from the [releases page](https://github.com/geosolutions-it/MapStoreExtension/releases)
 
 ## Create and Publish MapStore release
 
@@ -110,7 +107,7 @@ This steps have to be followed always when preparing a new release.
 - [ ] Launch [MapStore2-Stable-Releaser](http://build.geosolutionsgroup.com/view/MapStore/job/MapStore/view/MapStore%20Stable/job/MapStore2-Stable-Releaser/) Jenkins job with
   - **branch**: **vMAJOR.MINOR.PATCH** (the version tag name, e.g. v3.1.0)
   - **ms2Version**: **MAJOR.MINOR.PATCH** (version **without** the `v` prefix)
-- [ ] Wait the end of the 2 process
+- [ ] Wait for the end of the 2 processes
 
 When the processes are finished, the release is ready to be published on github in draft mode.
 
@@ -121,7 +118,7 @@ When the processes are finished, the release is ready to be published on github 
 
 ## Update ReadTheDocs
 
-- [ ] create on [ReadTheDocs](https://app.readthedocs.org/dashboard/mapstore/version/create/) project the version build for `vMAJOR.MINOR.PATCH` (search for the tag, check the `active` toggle and click on update verson )
+- [ ] create on [ReadTheDocs](https://app.readthedocs.org/dashboard/mapstore/version/create/) project the version build for `vMAJOR.MINOR.PATCH` (search for the tag, check the `active` toggle and click on update version)
 - [ ] Update `Default version` to point the new tag (`vMAJOR.MINOR.PATCH`) in read the [ReadTheDocs Settings](https://app.readthedocs.org/dashboard/mapstore/edit/)  panel and click on save.
 
 ## Finalize Release
@@ -131,7 +128,7 @@ When the processes are finished, the release is ready to be published on github 
   - Version of the Maven modules and `package.json` to restore: the next patch of the released version, with `-SNAPSHOT` (e.g. `3.1.1-SNAPSHOT` after releasing `3.1.0`)
 - [ ] If needed, use the action [`Update dependencies versions`](https://github.com/geosolutions-it/MapStore2/actions/workflows/update_dependencies_versions.yml) to restore the `-SNAPSHOT` version of mapfish-print, setting:
   - [ ] the branch to `MAJOR.MINOR.x`
-  - [ ] the mapfish-print version accordingly with the [MapStore release calendar](https://github.com/geosolutions-it/MapStore2/wiki/MapStore-Release-Calendars).
+  - [ ] the mapfish-print version according to the [MapStore release calendar](https://github.com/geosolutions-it/MapStore2/wiki/MapStore-Release-Calendars).
 - [ ] Write to the mailing list about the current release news and the next release major changes
 - [ ] Optional - prepare a PR for updating release procedure, if needed
 - [ ] Close this issue
