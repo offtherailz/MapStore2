@@ -48,15 +48,9 @@ jobs:
           # updating in main `pom.xml` (the mvn property `print-lib.version` contains the version to update)
           mvn versions:set-property -Dproperty=print-lib.version -DnewVersion=$MAPFISH_VERSION -DgenerateBackupPoms=false -DautoVersionSubmodules=true -Pprinting
           git add pom.xml
-          ## Update the version of the dependency in the project templates
-          POM_FILES=$(git ls-files project/standard/templates/ | grep 'pom\.xml$')
-          for POM_FILE in $POM_FILES; do
-              mvn versions:set-property -f $POM_FILE -Dproperty=print-lib.version -DnewVersion=$MAPFISH_VERSION -DgenerateBackupPoms=false -DautoVersionSubmodules=true -Pprinting
-          done
           pr_branch_name="up_versions-${RUN_ID}"
           echo "Creating a PR on branch: ${pr_branch_name} for ${{ github.ref_name }}"
           git checkout -b "${pr_branch_name}"
-          echo $POM_FILES | xargs git add
           if ! git diff-index --quiet HEAD; then
             git commit -m "Set version of mapfish print"
           else

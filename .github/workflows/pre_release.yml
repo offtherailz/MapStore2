@@ -86,7 +86,8 @@ jobs:
 
         # Update project dependency
         echo "updating project pom.xml dependency from mapstore packages to version: $JAVA_MODULES_NEW_VERSION"
-        mvn versions:set-property -f project/standard/templates/pom.xml -Dproperty=mapstore.version -DnewVersion=$JAVA_MODULES_NEW_VERSION -DgenerateBackupPoms=false -DautoVersionSubmodules=true -Pprinting
+        # without Maven: the template imports mapstore-root at this version, which is not published yet
+        sed -i "s|<mapstore.version>.*</mapstore.version>|<mapstore.version>$JAVA_MODULES_NEW_VERSION</mapstore.version>|" project/standard/templates/pom.xml
         # package.json shares the version of the Maven modules
         npm version $JAVA_MODULES_NEW_VERSION --git-tag-version=false --allow-same-version
         # Update changelog
