@@ -76,6 +76,7 @@
         <!-- GeoStore and HTTP proxy dependencies -->
         <apacheds-all.version>1.5.5</apacheds-all.version>
         <asm-version>2.2.3</asm-version>
+        <byte-buddy.version>1.18.8</byte-buddy.version>
         <cglib-version>2.1_3</cglib-version>
         <commons-beanutils-version>1.11.0</commons-beanutils-version>
         <commons-codec-version>1.23.0</commons-codec-version>
@@ -355,8 +356,8 @@
                 <scope>runtime</scope>
             </dependency>
 
-            <!-- GeoStore Webapp: a WAR overlay brings its WEB-INF/lib as files, so dependency
-                 exclusions have no effect here; the overlay excludes live in backend/web/pom.xml -->
+            <!-- GeoStore Webapp: backend/web overlays it for its web and configuration files only;
+                 its libraries are resolved as dependencies -->
             <dependency>
                 <groupId>it.geosolutions.geostore</groupId>
                 <artifactId>geostore-webapp</artifactId>
@@ -879,7 +880,7 @@
             <dependency>
                 <groupId>net.bytebuddy</groupId>
                 <artifactId>byte-buddy</artifactId>
-                <version>1.18.8</version>
+                <version>${byte-buddy.version}</version>
             </dependency>
             <!-- the version Spring Security needs: Spring Framework alone would bring an older one -->
             <dependency>

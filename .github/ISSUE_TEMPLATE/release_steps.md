@@ -14,9 +14,6 @@ These steps have to be followed always when preparing a new release.
 - [ ] Create the milestone if it doesn't exist. (Name MAJOR.MINOR.PATCH, e.g. `3.1.0`).
 - [ ] Verify if it is needed to release a new version of `mapfish-print`, and do it if necessary accordingly with [release calendar](https://github.com/geosolutions-it/MapStore2/wiki/MapStore-Release-Calendars). GeoStore and `http_proxy` are part of MapStore (`backend/`) and are released with it.
   - [ ] for `mapfish-print` check if [here](https://repo.osgeo.org/repository/release/org/mapfish/print/print-lib/) is present the version specified. Release procedure is specified in the [README.md](https://github.com/mapfish/mapfish-print-v2) file of the project.
-- [ ] Check if dependencies of the **template projects** are aligned
-  - [ ] `project/standard/templates/pom.xml` are aligned as the ones in `pom.xml` of MapStore
-  - [ ] `project/standard/templates/web/pom.xml` are aligned as the ones in `backend/web/pom.xml` of MapStore (dependencies and the `excludes` of the `geostore-webapp` and `http_proxy` overlays).
 
 ## New stable branch creation
 
