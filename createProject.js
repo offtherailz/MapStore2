@@ -115,6 +115,9 @@ function doWork(params) {
             return project.updateSubmoduleBranch(params.outFolder, params.branch);
         })
         .then(() => {
+            return project.setMapStoreVersion(params.outFolder);
+        })
+        .then(() => {
             return project.createFirstCommit(params.outFolder);
         })
         .then(() => {

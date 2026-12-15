@@ -17,7 +17,7 @@ These steps have to be followed always when preparing a new release.
 
 ## New stable branch creation
 
-**Only** if you need to create a new stable major release (MAJOR.MINOR.0, e.g. `3.1.0`), you need to create a branch for it. The branch is named after the version on `master` (`3.1.0-SNAPSHOT` → `3.1.x`). If the release must change the first number (e.g. `4.0.0`), set that version by hand on `master` first (Maven modules, `package.json` and `mapstore.version` in `project/standard/templates/pom.xml`). Check the following:
+**Only** if you need to create a new stable major release (MAJOR.MINOR.0, e.g. `3.1.0`), you need to create a branch for it. The branch is named after the version on `master` (`3.1.0-SNAPSHOT` → `3.1.x`). If the release must change the first number (e.g. `4.0.0`), set that version by hand on `master` first (Maven modules and `package.json`). Check the following:
 
 - [ ] Run the [`Cut Release Branch`](https://github.com/geosolutions-it/MapStore2/actions/workflows/cut_major_branch.yml) workflow on github.
   With the following Parameters:

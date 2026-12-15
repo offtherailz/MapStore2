@@ -11,7 +11,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- MapStore: the only version to change when updating -->
-        <mapstore.version>3.0.0-SNAPSHOT</mapstore.version>
+        <mapstore.version>__MAPSTOREVERSION__</mapstore.version>
         <tomcat.port>8080</tomcat.port>
         <tomcat.version>11.0.27</tomcat.version>
         <backend.debug.args>-Xdebug -Xrunjdwp:transport=dt_socket,server=y,suspend=n,address=8989</backend.debug.args>

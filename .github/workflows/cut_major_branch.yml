@@ -73,10 +73,6 @@ jobs:
           NEXT_JAVA_VERSION="${MAJOR}.$((MINOR + 1)).0-SNAPSHOT"
           mvn -B versions:set -DnewVersion=$NEXT_JAVA_VERSION -DprocessAllModules -DgenerateBackupPoms=false -Pprinting,binary,printingbundle
           echo "Java packages versions updated from $OLD_JAVA_VERSION to $NEXT_JAVA_VERSION"
-          ### increase dependency of project to new version
-          echo "Updating project dependency to new version"
-          # without Maven: the template imports mapstore-root at this version, which is not published yet
-          sed -i "s|<mapstore.version>.*</mapstore.version>|<mapstore.version>$NEXT_JAVA_VERSION</mapstore.version>|" project/standard/templates/pom.xml
           # package.json shares the version of the Maven modules
           echo "Updating project version to new version in package.json"
           npm version $NEXT_JAVA_VERSION --git-tag-version=false --allow-same-version

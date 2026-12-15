@@ -48,7 +48,7 @@ A project no longer overlays `geostore-webapp` and `http_proxy`. It overlays `ma
 
 ##### 1. `pom.xml` (in the root folder of your project)
 
-**1.1** In `<properties>`, replace the three version properties with a single one. It is the only version to change at the next updates:
+**1.1** In `<properties>`, replace the three version properties with a single one. It is the version of MapStore, the one in `MapStore2/pom.xml`, and the only version to change at the next updates:
 
 ```diff
 -        <mapstore-services.version>1.13.1</mapstore-services.version>

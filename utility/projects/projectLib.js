@@ -106,6 +106,27 @@ const updateSubmoduleBranch = (outFolder, branch) => {
 };
 
 
+/**
+ * it sets the version of the MapStore artifacts in the pom.xml of the project
+ * to the version of the root pom.xml of its MapStore2 submodule
+ * @param {string} outFolder the folder of the project
+ * @return {Promise} the promise to continue the flow of project creation
+ */
+const setMapStoreVersion = (outFolder) => {
+    const pomPath = outFolder + '/pom.xml';
+    return readFile(outFolder + '/MapStore2/pom.xml', 'UTF-8')
+        .then((mapstorePom) => {
+            // the root pom has no parent, so its first version is its own
+            const [, version] = mapstorePom.match(/<version>([^<]+)<\/version>/) || [];
+            if (!version) {
+                throw new Error('MapStore version not found in ' + outFolder + '/MapStore2/pom.xml');
+            }
+            process.stdout.write('Setting MapStore version: ' + version + '\n');
+            return readFile(pomPath, 'UTF-8')
+                .then((pom) => writeFile(pomPath, pom.replace(/__MAPSTOREVERSION__/g, version), 'UTF-8'));
+        });
+};
+
 const copyTemplates = (basePath, outFolder, options, level = 0, path = '') => {
     return readdir(basePath + path)
         .then(files => {
@@ -166,5 +187,6 @@ module.exports = {
     copyTemplates,
     copyStaticFiles,
     updateSubmoduleBranch,
+    setMapStoreVersion,
     createFirstCommit
 };
